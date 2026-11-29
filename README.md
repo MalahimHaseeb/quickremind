@@ -2,6 +2,8 @@
 
 Press a shortcut. Say what to remember. Get reminded out loud, right on time.
 
+# Demo
+
 https://github.com/user-attachments/assets/fc18a915-7619-41d8-8364-39e4f365209b
 
 ## Why I built this
@@ -9,6 +11,10 @@ https://github.com/user-attachments/assets/fc18a915-7619-41d8-8364-39e4f365209b
 I forget things. A lot. In the middle of work I would remember something small, like sending a file or calling someone, and by the time I opened a reminder app the thought was gone. Opening an app, picking a date and typing a note is too many steps for a thought that lasts three seconds.
 
 So I built QuickRemind. It sits quietly in the background. One shortcut opens it, I say what I need to remember and when, and it speaks the reminder at exactly that time.
+
+# Where to Download
+
+https://github.com/user-attachments/assets/de3acd5d-b1f4-429d-9fa9-2b98b2828901
 
 ## Download
 
