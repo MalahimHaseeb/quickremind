@@ -152,21 +152,35 @@ fn model_status(app: AppHandle, state: State<AppState>) -> Result<bool, String> 
 }
 
 #[tauri::command]
-fn start_recording(state: State<AppState>) -> Result<(), String> {
-    let mut slot = state.recording.lock().unwrap();
-    if slot.is_some() {
+async fn start_recording(state: State<'_, AppState>) -> Result<(), String> {
+    if state.recording.lock().unwrap().is_some() {
         return Ok(());
     }
-    *slot = Some(voice::start()?);
+    let rec = tauri::async_runtime::spawn_blocking(voice::start)
+        .await
+        .map_err(|e| e.to_string())??;
+    let leftover = {
+        let mut slot = state.recording.lock().unwrap();
+        if slot.is_some() {
+            Some(rec)
+        } else {
+            *slot = Some(rec);
+            None
+        }
+    };
+    if let Some(extra) = leftover {
+        let _ = tauri::async_runtime::spawn_blocking(move || voice::cancel(extra)).await;
+    }
     Ok(())
 }
 
 #[tauri::command]
-fn cancel_recording(state: State<AppState>) {
+async fn cancel_recording(state: State<'_, AppState>) -> Result<(), String> {
     let taken = state.recording.lock().unwrap().take();
     if let Some(rec) = taken {
-        voice::cancel(rec);
+        let _ = tauri::async_runtime::spawn_blocking(move || voice::cancel(rec)).await;
     }
+    Ok(())
 }
 
 #[tauri::command]
@@ -201,19 +215,25 @@ async fn deliver(app: AppHandle, reminder: Reminder, missed: bool) {
 }
 
 fn main() {
-    let shortcut = Shortcut::new(Some(Modifiers::CONTROL | Modifiers::SHIFT), Code::Space);
-    let handler_shortcut = shortcut.clone();
+    let primary = Shortcut::new(Some(Modifiers::CONTROL | Modifiers::SHIFT), Code::Space);
+    let backup = Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::KeyR);
+    let handler_primary = primary.clone();
+    let handler_backup = backup.clone();
 
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             show_popup(app);
         }))
         .plugin(tauri_plugin_notification::init())
-        .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, None))
+        .plugin(tauri_plugin_autostart::init(
+            MacosLauncher::LaunchAgent,
+            Some(vec!["hidden"]),
+        ))
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
                 .with_handler(move |app, pressed, event| {
-                    if pressed == &handler_shortcut && event.state() == ShortcutState::Pressed {
+                    let ours = pressed == &handler_primary || pressed == &handler_backup;
+                    if ours && event.state() == ShortcutState::Pressed {
                         show_popup(app);
                     }
                 })
@@ -261,8 +281,15 @@ fn main() {
                 }
             });
 
-            if let Err(e) = app.global_shortcut().register(shortcut) {
-                eprintln!("Shortcut not registered: {}", e);
+            let primary_ok = app.global_shortcut().register(primary).is_ok();
+            let backup_ok = app.global_shortcut().register(backup).is_ok();
+            if !primary_ok && !backup_ok {
+                let _ = app
+                    .notification()
+                    .builder()
+                    .title("QuickRemind")
+                    .body("The keyboard shortcut is blocked on this desktop. Click the QuickRemind icon in the top bar and choose Add reminder.")
+                    .show();
             }
 
             let open_item = MenuItem::with_id(app, "open", "Add reminder", true, None::<&str>)?;
@@ -283,8 +310,15 @@ fn main() {
 
             if !cfg!(debug_assertions) {
                 let _ = app.autolaunch().enable();
-            } else {
-                show_popup(app.handle());
+            }
+
+            let started_hidden = std::env::args().any(|a| a == "hidden");
+            if cfg!(debug_assertions) || !started_hidden {
+                let delayed = app.handle().clone();
+                tauri::async_runtime::spawn(async move {
+                    tokio::time::sleep(Duration::from_millis(900)).await;
+                    show_popup(&delayed);
+                });
             }
 
             Ok(())

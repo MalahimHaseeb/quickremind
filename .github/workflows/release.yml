@@ -18,6 +18,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: portable voice engine build
+        shell: bash
+        run: echo "CMAKE_PROJECT_INCLUDE=${GITHUB_WORKSPACE//\\//}/ci/portable.cmake" >> "$GITHUB_ENV"
+
       - name: install linux packages
         if: matrix.os == 'ubuntu-22.04'
         run: |
@@ -29,6 +33,7 @@ jobs:
       - uses: swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
+          key: portable-voice-1
 
       - run: cargo install tauri-cli
 
