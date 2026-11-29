@@ -1,6 +1,6 @@
 [package]
 name = "quickremind"
-version = "0.1.1"
+version = "0.1.2"
 description = "Voice reminders from a global shortcut"
 authors = ["Malahim Haseeb <malahimhaseeb@gmail.com>"]
 homepage = "https://malahim.dev"
