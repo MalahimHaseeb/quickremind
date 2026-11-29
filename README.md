@@ -2,9 +2,7 @@
 
 Press a shortcut. Say what to remember. Get reminded out loud, right on time.
 
-<p align="center">
-  <video src="https://raw.githubusercontent.com/MalahimHaseeb/quickremind/main/demo/demo.mp4" controls width="720" style="max-width:100%;"></video>
-</p>
+https://github.com/user-attachments/assets/fc18a915-7619-41d8-8364-39e4f365209b
 
 ## Why I built this
 
