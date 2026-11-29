@@ -33,12 +33,16 @@ where
         }
 
         let wait_ms = match db.next_due_time() {
-            Ok(Some(due)) => (due - now_ms()).max(0) as u64,
+            Ok(Some(due)) => {
+                let fresh_now = now_ms();
+                // saturating_sub prevents wrap-around if fresh_now > due
+                (due.saturating_sub(fresh_now).max(0) as u64).min(MAX_SLEEP_MS)
+            }
             _ => MAX_SLEEP_MS,
         };
 
         tokio::select! {
-            _ = tokio::time::sleep(Duration::from_millis(wait_ms.min(MAX_SLEEP_MS))) => {}
+            _ = tokio::time::sleep(Duration::from_millis(wait_ms)) => {}
             _ = wake.notified() => {}
         }
     }

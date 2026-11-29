@@ -165,6 +165,13 @@ fn delete_reminder(state: State<AppState>, id: i64) -> Result<(), String> {
     Ok(())
 }
 
+#[tauri::command]
+fn clear_all_reminders(state: State<AppState>) -> Result<(), String> {
+    state.db.clear_all().map_err(|e| e.to_string())?;
+    state.wake.notify_one();
+    Ok(())
+}
+
 fn cancel_active_recording(state: &AppState) {
     state.recording_gen.fetch_add(1, Ordering::SeqCst);
     let taken = state.recording.lock().unwrap().take();
@@ -375,6 +382,7 @@ fn main() {
             list_reminders,
             update_reminder,
             delete_reminder,
+            clear_all_reminders,
             hide_popup,
             model_status,
             start_recording,

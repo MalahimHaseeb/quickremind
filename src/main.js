@@ -10,6 +10,7 @@ const previewTask = document.getElementById("previewTask");
 const previewWhen = document.getElementById("previewWhen");
 const saveBtn = document.getElementById("save");
 const editBtn = document.getElementById("edit");
+const clearAllBtn = document.getElementById("clearAll");
 const modelBox = document.getElementById("model");
 const modelText = document.getElementById("modelText");
 const track = document.getElementById("track");
@@ -26,6 +27,7 @@ const TRASH_ICON =
 
 let state = "idle";
 let pending = null;
+let pendingRaw = "";   // the original text the user typed/spoke, before parsing
 let timer = null;
 let modelReady = false;
 let modelHideTimer = null;
@@ -123,18 +125,31 @@ async function refreshList() {
       const form = document.createElement("div");
       form.className = "rowedit";
 
+      // Text input — pre-filled with current reminder text
       const editInput = document.createElement("input");
       editInput.className = "rowedit-input";
       editInput.type = "text";
       editInput.value = item.text;
       editInput.setAttribute("aria-label", "Edit reminder text");
 
+      // Time input — pre-filled with the current scheduled time
+      const timeInput = document.createElement("input");
+      timeInput.className = "rowedit-time";
+      timeInput.type = "datetime-local";
+      // Convert due_at (ms) to local datetime-local format: YYYY-MM-DDTHH:MM
+      const d = new Date(item.due_at);
+      const pad = (n) => String(n).padStart(2, "0");
+      const localIso = d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" +
+                       pad(d.getDate()) + "T" + pad(d.getHours()) + ":" + pad(d.getMinutes());
+      timeInput.value = localIso;
+      timeInput.setAttribute("aria-label", "Edit scheduled time");
+
       const footer = document.createElement("div");
       footer.className = "rowedit-footer";
 
       const hint = document.createElement("span");
       hint.className = "rowedit-hint";
-      hint.textContent = item.when + " (add a time to reschedule)";
+      hint.textContent = "Edit text above and/or change the scheduled time";
 
       const actions = document.createElement("div");
       actions.className = "rowedit-actions";
@@ -155,11 +170,32 @@ async function refreshList() {
       saveEdit.textContent = "Save";
 
       const commitEdit = async () => {
+        const newText = editInput.value.trim();
+        if (!newText) {
+          hint.textContent = "Reminder text cannot be empty";
+          hint.classList.add("error");
+          editInput.focus();
+          return;
+        }
+        // Determine due_at: use the time picker value if changed, otherwise keep original
+        let newDueAt = item.due_at;
+        if (timeInput.value) {
+          const picked = new Date(timeInput.value).getTime();
+          if (!isNaN(picked)) {
+            newDueAt = picked;
+            if (picked < Date.now()) {
+              hint.textContent = "That time is already in the past — pick a future time";
+              hint.classList.add("error");
+              timeInput.focus();
+              return;
+            }
+          }
+        }
         try {
           await invoke("update_reminder", {
             id: item.id,
-            text: editInput.value,
-            fallbackDueAt: item.due_at,
+            text: newText,
+            fallbackDueAt: newDueAt,
           });
           editingId = null;
           setStatus("Reminder updated", false);
@@ -173,7 +209,24 @@ async function refreshList() {
       };
 
       saveEdit.addEventListener("click", commitEdit);
+
+      // Enter in text field commits; Escape cancels
       editInput.addEventListener("keydown", (event) => {
+        if (event.key === "Enter") {
+          event.preventDefault();
+          event.stopPropagation();
+          commitEdit();
+        } else if (event.key === "Escape") {
+          event.preventDefault();
+          event.stopPropagation();
+          editingId = null;
+          refreshList();
+          input.focus();
+        }
+      });
+
+      // Enter in time field also commits
+      timeInput.addEventListener("keydown", (event) => {
         if (event.key === "Enter") {
           event.preventDefault();
           event.stopPropagation();
@@ -192,9 +245,11 @@ async function refreshList() {
       footer.appendChild(hint);
       footer.appendChild(actions);
       form.appendChild(editInput);
+      form.appendChild(timeInput);
       form.appendChild(footer);
       row.appendChild(form);
       focusInput = editInput;
+
     } else {
       const body = document.createElement("div");
       body.className = "rowbody";
@@ -226,8 +281,14 @@ async function refreshList() {
       remove.setAttribute("aria-label", "Delete reminder " + item.text);
       remove.innerHTML = TRASH_ICON;
       remove.addEventListener("click", async () => {
-        await invoke("delete_reminder", { id: item.id });
-        await refreshList();
+        remove.disabled = true;
+        try {
+          await invoke("delete_reminder", { id: item.id });
+          await refreshList();
+        } catch (e) {
+          remove.disabled = false;
+          setStatus("Could not delete: " + String(e), true);
+        }
       });
 
       actions.appendChild(edit);
@@ -252,6 +313,7 @@ async function closePopup() {
   } catch (e) {}
   state = "idle";
   pending = null;
+  pendingRaw = "";
   editingId = null;
   setMic(false);
   hidePreview();
@@ -260,6 +322,7 @@ async function closePopup() {
 
 async function previewText(text) {
   clearTimer();
+  pendingRaw = text;  // remember raw input so Edit can restore it
   try {
     pending = await invoke("preview_reminder", { text });
     state = "confirm";
@@ -268,6 +331,7 @@ async function previewText(text) {
   } catch (e) {
     state = "idle";
     pending = null;
+    pendingRaw = "";
     hidePreview();
     setStatus(String(e), true);
     input.focus();
@@ -281,24 +345,33 @@ async function confirmSave() {
   }
   const item = pending;
   state = "saving";
+  // Disable buttons to prevent double-fire during async save
+  saveBtn.disabled = true;
+  editBtn.disabled = true;
   try {
     await invoke("save_reminder", { task: item.task, dueAt: item.due_at });
     state = "idle";
     pending = null;
+    pendingRaw = "";
     input.value = "";
     hidePreview();
     setStatus("Saved. Reminder set for " + item.when, false);
     await refreshList();
     input.focus();
   } catch (e) {
-    state = "idle";
-    setStatus(String(e), true);
+    // Restore confirm state so user can retry or edit
+    state = "confirm";
+    setStatus("Could not save: " + String(e), true);
+  } finally {
+    saveBtn.disabled = false;
+    editBtn.disabled = false;
   }
 }
 
 async function startListening() {
   clearTimer();
   pending = null;
+  pendingRaw = "";   // discard any pending preview when starting fresh recording
   input.value = "";
   state = "starting";
   setMic(false);
@@ -366,7 +439,11 @@ document.addEventListener("keydown", (event) => {
     return;
   }
   if (event.key === "Enter") {
-    if (event.target.closest && event.target.closest("button")) {
+    // Let buttons and rowedit inputs handle their own Enter
+    if (event.target.closest && (
+      event.target.closest("button") ||
+      event.target.closest(".rowedit")
+    )) {
       return;
     }
     event.preventDefault();
@@ -383,8 +460,10 @@ document.addEventListener("keydown", (event) => {
 input.addEventListener("input", () => {
   clearTimer();
   if (state === "confirm") {
+    // User is editing — discard the pending preview and its raw text
     state = "idle";
     pending = null;
+    pendingRaw = "";
     hidePreview();
   }
   if (state === "listening" || state === "starting") {
@@ -421,16 +500,45 @@ saveBtn.addEventListener("click", () => {
 editBtn.addEventListener("click", () => {
   clearTimer();
   state = "idle";
+  // Restore the original text into the input so the user can edit it
+  input.value = pendingRaw;
   pending = null;
-  input.value = "";
+  pendingRaw = "";
   hidePreview();
-  setStatus("Edit your reminder, then press Enter", false);
+  setStatus("Edit your reminder text, then press Enter", false);
   input.focus();
+  // Move cursor to end of restored text
+  const len = input.value.length;
+  input.setSelectionRange(len, len);
+});
+
+clearAllBtn.addEventListener("click", async () => {
+  // Edge case: nothing to clear
+  const items = listEl.querySelectorAll(".row");
+  if (items.length === 0) {
+    setStatus("No reminders to clear", false);
+    return;
+  }
+  const confirmed = window.confirm("Delete all reminders? This cannot be undone.");
+  if (!confirmed) return;
+  clearAllBtn.disabled = true;
+  try {
+    await invoke("clear_all_reminders");
+    editingId = null;
+    setStatus("All reminders cleared", false);
+    await refreshList();
+    input.focus();
+  } catch (e) {
+    setStatus("Could not clear reminders: " + String(e), true);
+  } finally {
+    clearAllBtn.disabled = false;
+  }
 });
 
 listen("popup-opened", () => {
   editingId = null;
   input.value = "";
+  pendingRaw = "";
   hidePreview();
   state = "idle";
   pending = null;
@@ -443,6 +551,7 @@ listen("popup-closed", () => {
   clearTimer();
   state = "idle";
   pending = null;
+  pendingRaw = "";
   editingId = null;
   input.value = "";
   setMic(false);

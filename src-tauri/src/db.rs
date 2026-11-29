@@ -87,6 +87,12 @@ impl Db {
         Ok(())
     }
 
+    pub fn clear_all(&self) -> rusqlite::Result<()> {
+        let conn = self.conn.lock().unwrap();
+        conn.execute("DELETE FROM reminders", [])?;
+        Ok(())
+    }
+
     pub fn update(&self, id: i64, text: &str, due_at: i64) -> rusqlite::Result<()> {
         let conn = self.conn.lock().unwrap();
         conn.execute(

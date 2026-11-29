@@ -15,9 +15,9 @@ body { background: #F3F8F4; color: #112019; font: 14px/1.4 -apple-system, BlinkM
 
 .capture { display: flex; align-items: center; gap: 16px; padding: 16px; background: #FFFFFF; border: 1px solid #DDE8E0; border-radius: 16px; box-shadow: 0 1px 2px rgba(17, 32, 25, 0.04), 0 8px 24px rgba(27, 122, 67, 0.08); }
 .field { flex: 1; min-width: 0; }
-input { width: 100%; font: inherit; font-size: 17px; color: #112019; background: #F3F8F4; border: 1px solid transparent; border-radius: 10px; padding: 10px 12px; overflow-x: auto; }
-input::placeholder { color: #5B6F63; }
-input:focus { outline: 2px solid #1B7A43; outline-offset: 1px; }
+#text { width: 100%; font: inherit; font-size: 17px; color: #112019; background: #F3F8F4; border: 1px solid transparent; border-radius: 10px; padding: 10px 12px; overflow-x: auto; }
+#text::placeholder { color: #5B6F63; }
+#text:focus { outline: 2px solid #1B7A43; outline-offset: 1px; }
 #status { margin: 8px 2px 0; min-height: 18px; font-size: 13px; color: #44594D; }
 #status.error { color: #B42318; }
 
@@ -52,7 +52,11 @@ button:focus-visible { outline: 2px solid #1B7A43; outline-offset: 2px; }
 .fill { display: block; width: 0; height: 100%; border-radius: 3px; background: #1B7A43; transition: width 0.25s ease; }
 
 .upcoming { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-h2 { margin: 0 4px 8px; font-size: 13px; font-weight: 600; color: #44594D; }
+.upcoming-header { display: flex; align-items: center; justify-content: space-between; margin: 0 4px 8px; }
+h2 { margin: 0; font-size: 13px; font-weight: 600; color: #44594D; }
+.btn-clear-all { background: transparent; border: 1px solid #C9D9CE; border-radius: 8px; color: #B42318; font: inherit; font-size: 12px; font-weight: 600; padding: 2px 10px; height: 24px; cursor: pointer; }
+.btn-clear-all:hover { background: #FBE9E7; border-color: #B42318; }
+.btn-clear-all:focus-visible { outline: 2px solid #B42318; outline-offset: 2px; }
 .group { list-style: none; margin: 0; padding: 0; overflow-y: auto; background: #FFFFFF; border: 1px solid #DDE8E0; border-radius: 14px; }
 .row { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 10px 12px 10px 14px; }
 .row + .row { border-top: 1px solid #E3ECE5; }
@@ -66,6 +70,8 @@ h2 { margin: 0 4px 8px; font-size: 13px; font-weight: 600; color: #44594D; }
 .del:hover { background: #FBE9E7; color: #B42318; }
 .rowedit { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
 .rowedit-input { width: 100%; font-size: 14px; padding: 7px 10px; border-radius: 8px; border: 1px solid #BFE0C9; }
+.rowedit-time { width: 100%; font: inherit; font-size: 13px; padding: 5px 10px; border-radius: 8px; border: 1px solid #BFE0C9; color: #112019; background: #F3F8F4; }
+.rowedit-time:focus { outline: 2px solid #1B7A43; outline-offset: 1px; }
 .rowedit-footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
 .rowedit-hint { font-size: 12px; color: #44594D; font-variant-numeric: tabular-nums; }
 .rowedit-hint.error { color: #B42318; }
@@ -82,16 +88,16 @@ kbd { font: inherit; font-size: 12px; padding: 1px 6px; color: #112019; backgrou
 }
 
 @media (prefers-contrast: more) {
-  .capture, .model, .group, input, .preview { border-color: #44594D; }
+  .capture, .model, .group, #text, .preview { border-color: #44594D; }
 }
 
 @media (prefers-color-scheme: dark) {
   body { background: #0E1913; color: #E9F4EC; }
   .capture, .model, .group { background: #15241B; border-color: #223629; }
   .capture { box-shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 8px 24px rgba(0, 0, 0, 0.35); }
-  input { background: #0E1913; color: #E9F4EC; }
-  input::placeholder { color: #93AA9B; }
-  input:focus, button:focus-visible { outline-color: #4BD98A; }
+  #text { background: #0E1913; color: #E9F4EC; }
+  #text::placeholder { color: #93AA9B; }
+  #text:focus, button:focus-visible { outline-color: #4BD98A; }
   #status, h2, .model, .rowwhen, .rowedit-hint, .empty, .hints { color: #A3B9AA; }
   #status.error, .rowedit-hint.error { color: #FF8A80; }
   .orb { color: #06210F; background: radial-gradient(circle at 30% 25%, #5FE39B 0%, #3CC47C 100%); box-shadow: 0 6px 16px rgba(75, 217, 138, 0.25), inset 0 1px 0 rgba(255, 255, 255, 0.35); }
@@ -107,14 +113,18 @@ kbd { font: inherit; font-size: 12px; padding: 1px 6px; color: #112019; backgrou
   .row + .row { border-top-color: #223629; }
   .rowicon { background: #1C3A2A; color: #4BD98A; }
   .rowedit-input { border-color: #2C5A40; }
+  .rowedit-time { background: #0E1913; color: #E9F4EC; border-color: #2C5A40; }
+  .rowedit-time:focus { outline-color: #4BD98A; }
   .editbtn, .del { color: #93AA9B; }
   .editbtn:hover { background: #1C3A2A; color: #4BD98A; }
   .del:hover { background: #3A1F1C; color: #FF8A80; }
   kbd { color: #E9F4EC; background: #1C2E23; border-color: #2E4A38; }
+  .btn-clear-all { border-color: #3A2420; color: #FF8A80; }
+  .btn-clear-all:hover { background: #3A1F1C; border-color: #FF8A80; }
 }
 
 @media (prefers-contrast: more) and (prefers-color-scheme: dark) {
-  .capture, .model, .group, input, .preview { border-color: #A3B9AA; }
+  .capture, .model, .group, #text, .preview { border-color: #A3B9AA; }
 }
 </style>
 </head>
@@ -160,7 +170,10 @@ kbd { font: inherit; font-size: 12px; padding: 1px 6px; color: #112019; backgrou
   </section>
 
   <section class="upcoming" aria-label="Upcoming reminders">
-    <h2>Upcoming</h2>
+    <div class="upcoming-header">
+      <h2>Upcoming</h2>
+      <button id="clearAll" class="btn-clear-all" type="button" title="Delete all reminders">Clear All</button>
+    </div>
     <ul id="list" class="group"></ul>
   </section>
 
