@@ -36,19 +36,16 @@ input:focus { outline: 2px solid #1B7A43; outline-offset: 1px; }
 button:focus-visible { outline: 2px solid #1B7A43; outline-offset: 2px; }
 .orb:focus-visible { outline-width: 3px; outline-offset: 3px; }
 
-.preview { display: grid; grid-template-columns: 1fr auto; grid-template-areas: "task actions" "when actions" "bar bar"; column-gap: 12px; row-gap: 2px; align-items: center; padding: 14px 16px 0; background: #E3F3E8; border: 1px solid #BFE0C9; border-radius: 16px; overflow: hidden; }
+.preview { display: grid; grid-template-columns: 1fr auto; grid-template-areas: "task actions" "when actions"; column-gap: 12px; row-gap: 2px; align-items: center; padding: 14px 16px; background: #E3F3E8; border: 1px solid #BFE0C9; border-radius: 16px; overflow: hidden; }
 .previewtask { grid-area: task; margin: 0; font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
 .previewwhen { grid-area: when; margin: 0; display: flex; align-items: center; gap: 6px; font-size: 13px; color: #145C2E; font-variant-numeric: tabular-nums; }
 .actions { grid-area: actions; display: flex; gap: 8px; }
 .btn { height: 32px; padding: 0 16px; border-radius: 10px; font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+.btn.sm { height: 28px; padding: 0 12px; font-size: 13px; border-radius: 8px; }
 .btn.plain { background: transparent; color: #145C2E; border: 1px solid #1B7A43; }
 .btn.plain:hover { background: #D2EBDA; }
 .btn.prominent { background: #1B7A43; color: #FFFFFF; border: 1px solid #1B7A43; }
 .btn.prominent:hover { background: #166A39; }
-.countdown { grid-area: bar; height: 3px; margin: 12px -16px 0; background: #BFE0C9; }
-.countdown span { display: block; height: 100%; background: #1B7A43; transform-origin: left; }
-.countdown span.run { animation: drain 2.5s linear forwards; }
-@keyframes drain { from { transform: scaleX(1); } to { transform: scaleX(0); } }
 
 .model { display: flex; align-items: center; gap: 12px; padding: 10px 14px; background: #FFFFFF; border: 1px solid #DDE8E0; border-radius: 12px; font-size: 13px; color: #44594D; }
 .track { flex: 1; min-width: 60px; height: 6px; border-radius: 3px; background: #DDE8E0; overflow: hidden; }
@@ -63,8 +60,16 @@ h2 { margin: 0 4px 8px; font-size: 13px; font-weight: 600; color: #44594D; }
 .rowbody { flex: 1; min-width: 0; }
 .rowtitle { font-size: 14px; font-weight: 500; overflow-wrap: anywhere; }
 .rowwhen { font-size: 13px; color: #44594D; font-variant-numeric: tabular-nums; }
-.del { flex: none; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 8px; display: grid; place-items: center; background: transparent; color: #5B6F63; cursor: pointer; }
+.rowactions { flex: none; display: flex; align-items: center; gap: 4px; }
+.editbtn, .del { flex: none; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 8px; display: grid; place-items: center; background: transparent; color: #5B6F63; cursor: pointer; }
+.editbtn:hover { background: #E3F3E8; color: #1B7A43; }
 .del:hover { background: #FBE9E7; color: #B42318; }
+.rowedit { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.rowedit-input { width: 100%; font-size: 14px; padding: 7px 10px; border-radius: 8px; border: 1px solid #BFE0C9; }
+.rowedit-footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.rowedit-hint { font-size: 12px; color: #44594D; font-variant-numeric: tabular-nums; }
+.rowedit-hint.error { color: #B42318; }
+.rowedit-actions { display: flex; gap: 6px; margin-left: auto; }
 .empty { padding: 22px 16px; text-align: center; font-size: 13px; color: #44594D; }
 
 .hints { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 18px; font-size: 12px; color: #44594D; }
@@ -73,7 +78,6 @@ kbd { font: inherit; font-size: 12px; padding: 1px 6px; color: #112019; backgrou
 @media (prefers-reduced-motion: reduce) {
   .orb { transition: none; }
   .orb.listening .ring { animation: none; opacity: 0.5; transform: scale(1.35); }
-  .countdown span.run { animation: none; }
   .fill { transition: none; }
 }
 
@@ -88,8 +92,8 @@ kbd { font: inherit; font-size: 12px; padding: 1px 6px; color: #112019; backgrou
   input { background: #0E1913; color: #E9F4EC; }
   input::placeholder { color: #93AA9B; }
   input:focus, button:focus-visible { outline-color: #4BD98A; }
-  #status, h2, .model, .rowwhen, .empty, .hints { color: #A3B9AA; }
-  #status.error { color: #FF8A80; }
+  #status, h2, .model, .rowwhen, .rowedit-hint, .empty, .hints { color: #A3B9AA; }
+  #status.error, .rowedit-hint.error { color: #FF8A80; }
   .orb { color: #06210F; background: radial-gradient(circle at 30% 25%, #5FE39B 0%, #3CC47C 100%); box-shadow: 0 6px 16px rgba(75, 217, 138, 0.25), inset 0 1px 0 rgba(255, 255, 255, 0.35); }
   .ring { border-color: #4BD98A; }
   .preview { background: #1C3A2A; border-color: #2C5A40; }
@@ -98,12 +102,13 @@ kbd { font: inherit; font-size: 12px; padding: 1px 6px; color: #112019; backgrou
   .btn.plain:hover { background: #24472F; }
   .btn.prominent { background: #4BD98A; border-color: #4BD98A; color: #06210F; }
   .btn.prominent:hover { background: #3CC47C; }
-  .countdown { background: #2C5A40; }
-  .countdown span, .fill { background: #4BD98A; }
+  .fill { background: #4BD98A; }
   .track { background: #223629; }
   .row + .row { border-top-color: #223629; }
   .rowicon { background: #1C3A2A; color: #4BD98A; }
-  .del { color: #93AA9B; }
+  .rowedit-input { border-color: #2C5A40; }
+  .editbtn, .del { color: #93AA9B; }
+  .editbtn:hover { background: #1C3A2A; color: #4BD98A; }
   .del:hover { background: #3A1F1C; color: #FF8A80; }
   kbd { color: #E9F4EC; background: #1C2E23; border-color: #2E4A38; }
 }
@@ -145,7 +150,6 @@ kbd { font: inherit; font-size: 12px; padding: 1px 6px; color: #112019; backgrou
       <button id="edit" class="btn plain" type="button">Edit</button>
       <button id="save" class="btn prominent" type="button">Save</button>
     </div>
-    <div class="countdown" aria-hidden="true"><span id="bar"></span></div>
   </section>
 
   <section id="model" class="model" hidden>

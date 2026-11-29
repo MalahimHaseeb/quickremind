@@ -87,6 +87,15 @@ impl Db {
         Ok(())
     }
 
+    pub fn update(&self, id: i64, text: &str, due_at: i64) -> rusqlite::Result<()> {
+        let conn = self.conn.lock().unwrap();
+        conn.execute(
+            "UPDATE reminders SET text = ?1, due_at = ?2 WHERE id = ?3",
+            params![text, due_at, id],
+        )?;
+        Ok(())
+    }
+
     pub fn compact(&self) -> rusqlite::Result<()> {
         let conn = self.conn.lock().unwrap();
         conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE); VACUUM;")?;

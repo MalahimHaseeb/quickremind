@@ -10,7 +10,7 @@ use chrono::{DateTime, Local};
 use db::{Db, Reminder};
 use serde::Serialize;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tauri::menu::{Menu, MenuItem};
@@ -25,6 +25,7 @@ struct AppState {
     db: Db,
     wake: Arc<Notify>,
     recording: Mutex<Option<voice::Recording>>,
+    recording_gen: AtomicU64,
     downloading: Arc<AtomicBool>,
 }
 
@@ -40,6 +41,7 @@ struct ListItem {
     id: i64,
     text: String,
     when: String,
+    due_at: i64,
 }
 
 #[derive(Serialize, Clone)]
@@ -125,8 +127,35 @@ fn list_reminders(state: State<AppState>) -> Result<Vec<ListItem>, String> {
             id: r.id,
             text: r.text,
             when: format_local(r.due_at),
+            due_at: r.due_at,
         })
         .collect())
+}
+
+#[tauri::command]
+fn update_reminder(
+    state: State<AppState>,
+    id: i64,
+    text: String,
+    fallback_due_at: i64,
+) -> Result<(), String> {
+    let trimmed = text.trim();
+    if trimmed.is_empty() {
+        return Err("Reminder text cannot be empty".to_string());
+    }
+    let (new_text, new_due_at) = match parser::parse(trimmed, Local::now()) {
+        Ok(parsed) => (parsed.task, parsed.due_at),
+        Err(e) if e.starts_with("I could not find a time") => {
+            (trimmed.to_string(), fallback_due_at)
+        }
+        Err(e) => return Err(e),
+    };
+    state
+        .db
+        .update(id, &new_text, new_due_at)
+        .map_err(|e| e.to_string())?;
+    state.wake.notify_one();
+    Ok(())
 }
 
 #[tauri::command]
@@ -136,8 +165,17 @@ fn delete_reminder(state: State<AppState>, id: i64) -> Result<(), String> {
     Ok(())
 }
 
+fn cancel_active_recording(state: &AppState) {
+    state.recording_gen.fetch_add(1, Ordering::SeqCst);
+    let taken = state.recording.lock().unwrap().take();
+    if let Some(rec) = taken {
+        tauri::async_runtime::spawn_blocking(move || voice::cancel(rec));
+    }
+}
+
 #[tauri::command]
-fn hide_popup(window: tauri::WebviewWindow) {
+fn hide_popup(window: tauri::WebviewWindow, state: State<AppState>) {
+    cancel_active_recording(&state);
     let _ = window.hide();
 }
 
@@ -156,12 +194,13 @@ async fn start_recording(state: State<'_, AppState>) -> Result<(), String> {
     if state.recording.lock().unwrap().is_some() {
         return Ok(());
     }
+    let gen = state.recording_gen.load(Ordering::SeqCst);
     let rec = tauri::async_runtime::spawn_blocking(voice::start)
         .await
         .map_err(|e| e.to_string())??;
     let leftover = {
         let mut slot = state.recording.lock().unwrap();
-        if slot.is_some() {
+        if state.recording_gen.load(Ordering::SeqCst) != gen || slot.is_some() {
             Some(rec)
         } else {
             *slot = Some(rec);
@@ -176,6 +215,7 @@ async fn start_recording(state: State<'_, AppState>) -> Result<(), String> {
 
 #[tauri::command]
 async fn cancel_recording(state: State<'_, AppState>) -> Result<(), String> {
+    state.recording_gen.fetch_add(1, Ordering::SeqCst);
     let taken = state.recording.lock().unwrap().take();
     if let Some(rec) = taken {
         let _ = tauri::async_runtime::spawn_blocking(move || voice::cancel(rec)).await;
@@ -243,6 +283,11 @@ fn main() {
             if let WindowEvent::CloseRequested { api, .. } = event {
                 api.prevent_close();
                 let _ = window.hide();
+                let app = window.app_handle();
+                if let Some(state) = app.try_state::<AppState>() {
+                    cancel_active_recording(&state);
+                }
+                let _ = app.emit("popup-closed", ());
             }
         })
         .setup(move |app| {
@@ -257,6 +302,7 @@ fn main() {
                 db: db.clone(),
                 wake: wake.clone(),
                 recording: Mutex::new(None),
+                recording_gen: AtomicU64::new(0),
                 downloading: downloading.clone(),
             });
 
@@ -327,6 +373,7 @@ fn main() {
             preview_reminder,
             save_reminder,
             list_reminders,
+            update_reminder,
             delete_reminder,
             hide_popup,
             model_status,
