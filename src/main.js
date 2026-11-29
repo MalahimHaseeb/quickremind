@@ -395,6 +395,17 @@ input.addEventListener("input", () => {
   }
 });
 
+// Allow horizontal touchpad scrolling inside the text input
+input.addEventListener("wheel", (event) => {
+  const delta = Math.abs(event.deltaX) > Math.abs(event.deltaY)
+    ? event.deltaX
+    : (event.shiftKey ? event.deltaY : 0);
+  if (delta !== 0) {
+    event.preventDefault();
+    input.scrollLeft += delta;
+  }
+}, { passive: false });
+
 mic.addEventListener("click", () => {
   if (state === "listening") {
     stopListening();
@@ -411,6 +422,7 @@ editBtn.addEventListener("click", () => {
   clearTimer();
   state = "idle";
   pending = null;
+  input.value = "";
   hidePreview();
   setStatus("Edit your reminder, then press Enter", false);
   input.focus();
@@ -418,6 +430,11 @@ editBtn.addEventListener("click", () => {
 
 listen("popup-opened", () => {
   editingId = null;
+  input.value = "";
+  hidePreview();
+  state = "idle";
+  pending = null;
+  setStatus("", false);
   refreshList();
   input.focus();
 });
@@ -427,6 +444,7 @@ listen("popup-closed", () => {
   state = "idle";
   pending = null;
   editingId = null;
+  input.value = "";
   setMic(false);
   hidePreview();
   setStatus("", false);
