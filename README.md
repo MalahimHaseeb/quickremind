@@ -1,0 +1,81 @@
+# QuickRemind
+
+Press a shortcut. Say what to remember. Get reminded out loud, right on time.
+
+## Why I built this
+
+I forget things. A lot. In the middle of work I would remember something small, like sending a file or calling someone, and by the time I opened a reminder app the thought was gone. Opening an app, picking a date and typing a note is too many steps for a thought that lasts three seconds.
+
+So I built QuickRemind. It sits quietly in the background. One shortcut opens it, I say what I need to remember and when, and it speaks the reminder at exactly that time.
+
+## Download
+
+Go to the latest release and download the file for your computer:
+
+https://github.com/MalahimHaseeb/quickremind/releases/latest
+
+**Windows:** download the .msi or .exe file and run it.
+
+**Mac:** download the .dmg file and drag the app in. The first time, right click the app and choose Open.
+
+**Linux (Ubuntu and Debian):** download the .deb file, open a terminal in the folder where it downloaded, and run:
+
+```
+sudo apt install ./QuickRemind*.deb
+```
+
+Your computer may say the app is from an unknown publisher or potentially unsafe. That is normal for a new free app that is not in a store yet. On Ubuntu, installing with the command above avoids the warning screen.
+
+## First time you open it
+
+QuickRemind downloads its voice model once. It is about 57 MB, so you need internet for that one time. You can type reminders while it downloads. After that, voice works without internet.
+
+## How to use it
+
+1. Press **Ctrl + Shift + Space** from anywhere. If that does not work on your computer, **Ctrl + Alt + R** also opens it, or click the QuickRemind icon in the top bar and choose Add reminder.
+2. Say what and when. For example: "Remind me tomorrow at 8 am to take my charger"
+3. Press **Enter** when you finish speaking. It shows what it understood and saves it after a moment. Press **Edit** to change it or **Esc** to cancel.
+4. At the time you chose, it speaks the reminder out loud.
+
+You can also type instead of speaking.
+
+Things you can say:
+
+- Remind me in 20 minutes to stretch
+- Remind me today at 12.40 pm to log in to LinkedIn
+- Remind me on 30 November at 11 am to call the bank
+- Remind me on Friday at 6 pm to pay the bill
+
+If your computer was off when a reminder was due, QuickRemind tells you about it the next time you open the computer. It plays them one at a time, never all at once.
+
+## Linux: shortcut not working?
+
+On Ubuntu's default desktop, apps are not allowed to listen for shortcut keys. If Ctrl + Shift + Space does nothing, run this once in a terminal and the shortcut will start working:
+
+```
+python3 - <<'EOF'
+import ast
+import subprocess
+
+schema = "org.gnome.settings-daemon.plugins.media-keys"
+path = "/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/quickremind/"
+binary = [l for l in subprocess.check_output(["dpkg", "-L", "quick-remind"]).decode().split() if l.startswith("/usr/bin/")][0]
+current = subprocess.check_output(["gsettings", "get", schema, "custom-keybindings"]).decode().strip()
+if current.startswith("@as"):
+    current = "[]"
+items = ast.literal_eval(current)
+if path not in items:
+    items.append(path)
+subprocess.check_call(["gsettings", "set", schema, "custom-keybindings", str(items)])
+key = schema + ".custom-keybinding:" + path
+subprocess.check_call(["gsettings", "set", key, "name", "QuickRemind"])
+subprocess.check_call(["gsettings", "set", key, "command", binary])
+subprocess.check_call(["gsettings", "set", key, "binding", "<Control><Shift>space"])
+EOF
+```
+
+If the popup opens but you cannot type right away, click inside it once.
+
+## Made by
+
+Malahim Haseeb
