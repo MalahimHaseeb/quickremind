@@ -2,6 +2,10 @@
 
 Press a shortcut. Say what to remember. Get reminded out loud, right on time.
 
+<p align="center">
+  <video src="demo/demo.mp4" controls width="720" style="max-width:100%;"></video>
+</p>
+
 ## Why I built this
 
 I forget things. A lot. In the middle of work I would remember something small, like sending a file or calling someone, and by the time I opened a reminder app the thought was gone. Opening an app, picking a date and typing a note is too many steps for a thought that lasts three seconds.
