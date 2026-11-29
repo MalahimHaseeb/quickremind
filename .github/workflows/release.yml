@@ -1,0 +1,54 @@
+name: release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, windows-latest, macos-latest, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: install linux packages
+        if: matrix.os == 'ubuntu-22.04'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev libasound2-dev cmake libclang-dev
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - run: cargo install tauri-cli
+
+      - uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tauriScript: cargo tauri
+          projectPath: .
+          tagName: ${{ github.ref_name }}
+          releaseName: QuickRemind ${{ github.ref_name }} by Malahim Haseeb
+          releaseBody: |
+            QuickRemind by Malahim Haseeb
+            Press a shortcut, say what to remember, and get a spoken reminder at exactly that time.
+
+            Windows: download the .msi or .exe file.
+            Mac: download the .dmg file. Right click the app and choose Open the first time.
+            Ubuntu and Debian: download the .deb file, then run: sudo apt install ./QuickRemind*.deb
+            Other Linux: download the .AppImage file and install espeak-ng first.
+
+            The voice model downloads by itself the first time you open the app.
+          releaseDraft: false
+          prerelease: false

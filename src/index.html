@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>QuickRemind</title>
+<style>
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { margin: 0; height: 100%; }
+body { background: #F3F8F4; color: #112019; font: 14px/1.4 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, "Ubuntu", "Cantarell", sans-serif; -webkit-font-smoothing: antialiased; }
+.app { height: 100%; padding: 20px; display: flex; flex-direction: column; gap: 14px; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+.capture { display: flex; align-items: center; gap: 16px; padding: 16px; background: #FFFFFF; border: 1px solid #DDE8E0; border-radius: 16px; box-shadow: 0 1px 2px rgba(17, 32, 25, 0.04), 0 8px 24px rgba(27, 122, 67, 0.08); }
+.field { flex: 1; min-width: 0; }
+input { width: 100%; font: inherit; font-size: 17px; color: #112019; background: #F3F8F4; border: 1px solid transparent; border-radius: 10px; padding: 10px 12px; }
+input::placeholder { color: #5B6F63; }
+input:focus { outline: 2px solid #1B7A43; outline-offset: 1px; }
+#status { margin: 8px 2px 0; min-height: 18px; font-size: 13px; color: #44594D; }
+#status.error { color: #B42318; }
+
+.orb { position: relative; flex: none; width: 60px; height: 60px; padding: 0; border: 0; border-radius: 50%; cursor: pointer; display: grid; place-items: center; color: #FFFFFF; background: radial-gradient(circle at 30% 25%, #2A9D5C 0%, #1B7A43 100%); box-shadow: 0 6px 16px rgba(27, 122, 67, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.3); transition: transform 0.15s ease; }
+.orb:hover { transform: scale(1.04); }
+.orb:active { transform: scale(0.97); }
+.orb svg { position: relative; z-index: 1; width: 26px; height: 26px; }
+.orb .stop { display: none; }
+.orb.listening .mic { display: none; }
+.orb.listening .stop { display: block; }
+.ring { position: absolute; inset: 0; border-radius: 50%; border: 2px solid #1B7A43; opacity: 0; pointer-events: none; }
+.orb.listening .ring { animation: pulse 1.8s ease-out infinite; }
+.orb.listening .ring2 { animation-delay: 0.6s; }
+@keyframes pulse { 0% { transform: scale(1); opacity: 0.55; } 100% { transform: scale(1.9); opacity: 0; } }
+
+button:focus-visible { outline: 2px solid #1B7A43; outline-offset: 2px; }
+.orb:focus-visible { outline-width: 3px; outline-offset: 3px; }
+
+.preview { display: grid; grid-template-columns: 1fr auto; grid-template-areas: "task actions" "when actions" "bar bar"; column-gap: 12px; row-gap: 2px; align-items: center; padding: 14px 16px 0; background: #E3F3E8; border: 1px solid #BFE0C9; border-radius: 16px; overflow: hidden; }
+.previewtask { grid-area: task; margin: 0; font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
+.previewwhen { grid-area: when; margin: 0; display: flex; align-items: center; gap: 6px; font-size: 13px; color: #145C2E; font-variant-numeric: tabular-nums; }
+.actions { grid-area: actions; display: flex; gap: 8px; }
+.btn { height: 32px; padding: 0 16px; border-radius: 10px; font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+.btn.plain { background: transparent; color: #145C2E; border: 1px solid #1B7A43; }
+.btn.plain:hover { background: #D2EBDA; }
+.btn.prominent { background: #1B7A43; color: #FFFFFF; border: 1px solid #1B7A43; }
+.btn.prominent:hover { background: #166A39; }
+.countdown { grid-area: bar; height: 3px; margin: 12px -16px 0; background: #BFE0C9; }
+.countdown span { display: block; height: 100%; background: #1B7A43; transform-origin: left; }
+.countdown span.run { animation: drain 2.5s linear forwards; }
+@keyframes drain { from { transform: scaleX(1); } to { transform: scaleX(0); } }
+
+.model { display: flex; align-items: center; gap: 12px; padding: 10px 14px; background: #FFFFFF; border: 1px solid #DDE8E0; border-radius: 12px; font-size: 13px; color: #44594D; }
+.track { flex: 1; min-width: 60px; height: 6px; border-radius: 3px; background: #DDE8E0; overflow: hidden; }
+.fill { display: block; width: 0; height: 100%; border-radius: 3px; background: #1B7A43; transition: width 0.25s ease; }
+
+.upcoming { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+h2 { margin: 0 4px 8px; font-size: 13px; font-weight: 600; color: #44594D; }
+.group { list-style: none; margin: 0; padding: 0; overflow-y: auto; background: #FFFFFF; border: 1px solid #DDE8E0; border-radius: 14px; }
+.row { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 10px 12px 10px 14px; }
+.row + .row { border-top: 1px solid #E3ECE5; }
+.rowicon { flex: none; width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; background: #E3F3E8; color: #1B7A43; }
+.rowbody { flex: 1; min-width: 0; }
+.rowtitle { font-size: 14px; font-weight: 500; overflow-wrap: anywhere; }
+.rowwhen { font-size: 13px; color: #44594D; font-variant-numeric: tabular-nums; }
+.del { flex: none; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 8px; display: grid; place-items: center; background: transparent; color: #5B6F63; cursor: pointer; }
+.del:hover { background: #FBE9E7; color: #B42318; }
+.empty { padding: 22px 16px; text-align: center; font-size: 13px; color: #44594D; }
+
+.hints { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 18px; font-size: 12px; color: #44594D; }
+kbd { font: inherit; font-size: 12px; padding: 1px 6px; color: #112019; background: #FFFFFF; border: 1px solid #C9D9CE; border-bottom-width: 2px; border-radius: 6px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .orb { transition: none; }
+  .orb.listening .ring { animation: none; opacity: 0.5; transform: scale(1.35); }
+  .countdown span.run { animation: none; }
+  .fill { transition: none; }
+}
+
+@media (prefers-contrast: more) {
+  .capture, .model, .group, input, .preview { border-color: #44594D; }
+}
+
+@media (prefers-color-scheme: dark) {
+  body { background: #0E1913; color: #E9F4EC; }
+  .capture, .model, .group { background: #15241B; border-color: #223629; }
+  .capture { box-shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 8px 24px rgba(0, 0, 0, 0.35); }
+  input { background: #0E1913; color: #E9F4EC; }
+  input::placeholder { color: #93AA9B; }
+  input:focus, button:focus-visible { outline-color: #4BD98A; }
+  #status, h2, .model, .rowwhen, .empty, .hints { color: #A3B9AA; }
+  #status.error { color: #FF8A80; }
+  .orb { color: #06210F; background: radial-gradient(circle at 30% 25%, #5FE39B 0%, #3CC47C 100%); box-shadow: 0 6px 16px rgba(75, 217, 138, 0.25), inset 0 1px 0 rgba(255, 255, 255, 0.35); }
+  .ring { border-color: #4BD98A; }
+  .preview { background: #1C3A2A; border-color: #2C5A40; }
+  .previewwhen { color: #7EE0A8; }
+  .btn.plain { color: #7EE0A8; border-color: #4BD98A; }
+  .btn.plain:hover { background: #24472F; }
+  .btn.prominent { background: #4BD98A; border-color: #4BD98A; color: #06210F; }
+  .btn.prominent:hover { background: #3CC47C; }
+  .countdown { background: #2C5A40; }
+  .countdown span, .fill { background: #4BD98A; }
+  .track { background: #223629; }
+  .row + .row { border-top-color: #223629; }
+  .rowicon { background: #1C3A2A; color: #4BD98A; }
+  .del { color: #93AA9B; }
+  .del:hover { background: #3A1F1C; color: #FF8A80; }
+  kbd { color: #E9F4EC; background: #1C2E23; border-color: #2E4A38; }
+}
+
+@media (prefers-contrast: more) and (prefers-color-scheme: dark) {
+  .capture, .model, .group, input, .preview { border-color: #A3B9AA; }
+}
+</style>
+</head>
+<body>
+<main class="app">
+  <section class="capture" aria-label="New reminder">
+    <button id="mic" class="orb" type="button" aria-label="Speak a reminder" aria-pressed="false">
+      <span class="ring ring1"></span>
+      <span class="ring ring2"></span>
+      <svg class="mic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3z"/>
+        <path d="M5 11a7 7 0 0 0 14 0"/>
+        <path d="M12 18v3"/>
+      </svg>
+      <svg class="stop" viewBox="0 0 24 24" aria-hidden="true">
+        <rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor"/>
+      </svg>
+    </button>
+    <div class="field">
+      <label class="visually-hidden" for="text">Reminder</label>
+      <input id="text" type="text" placeholder="Tomorrow at 8 am, take my charger" autocomplete="off">
+      <p id="status" role="status" aria-live="polite"></p>
+    </div>
+  </section>
+
+  <section id="preview" class="preview" hidden aria-label="Reminder preview">
+    <p id="previewTask" class="previewtask"></p>
+    <p class="previewwhen">
+      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+      <span id="previewWhen"></span>
+    </p>
+    <div class="actions">
+      <button id="edit" class="btn plain" type="button">Edit</button>
+      <button id="save" class="btn prominent" type="button">Save</button>
+    </div>
+    <div class="countdown" aria-hidden="true"><span id="bar"></span></div>
+  </section>
+
+  <section id="model" class="model" hidden>
+    <span id="modelText"></span>
+    <div id="track" class="track" role="progressbar" aria-label="Voice model download" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" hidden>
+      <span id="fill" class="fill"></span>
+    </div>
+  </section>
+
+  <section class="upcoming" aria-label="Upcoming reminders">
+    <h2>Upcoming</h2>
+    <ul id="list" class="group"></ul>
+  </section>
+
+  <footer class="hints">
+    <span><kbd>Enter</kbd> Save</span>
+    <span><kbd>Esc</kbd> Close</span>
+    <span><kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>Space</kbd> Open from anywhere</span>
+  </footer>
+</main>
+<script src="main.js"></script>
+</body>
+</html>

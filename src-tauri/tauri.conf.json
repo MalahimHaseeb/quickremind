@@ -1,0 +1,51 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "QuickRemind",
+  "version": "0.1.0",
+  "identifier": "dev.malahim.quickremind",
+  "build": {
+    "frontendDist": "../src"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [
+      {
+        "label": "main",
+        "title": "QuickRemind",
+        "width": 560,
+        "height": 560,
+        "minWidth": 460,
+        "minHeight": 440,
+        "visible": false,
+        "resizable": true,
+        "alwaysOnTop": true,
+        "center": true
+      }
+    ],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": "all",
+    "publisher": "Malahim Haseeb",
+    "copyright": "Copyright 2026 Malahim Haseeb",
+    "category": "Productivity",
+    "shortDescription": "Voice reminders from a global shortcut",
+    "longDescription": "QuickRemind lives in the background. Press a shortcut, say what to remember and when, and it speaks the reminder at exactly that time.",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "linux": {
+      "deb": {
+        "depends": ["espeak-ng"],
+        "section": "utils"
+      }
+    }
+  }
+}
