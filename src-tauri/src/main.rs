@@ -143,9 +143,13 @@ fn update_reminder(
     if trimmed.is_empty() {
         return Err("Reminder text cannot be empty".to_string());
     }
-    let (new_text, new_due_at) = match parser::parse(trimmed, Local::now()) {
+    let now = Local::now();
+    let (new_text, new_due_at) = match parser::parse(trimmed, now) {
         Ok(parsed) => (parsed.task, parsed.due_at),
         Err(e) if e.starts_with("I could not find a time") => {
+            if fallback_due_at <= now.timestamp_millis() {
+                return Err("That date and time is in the past — pick a future time".to_string());
+            }
             (trimmed.to_string(), fallback_due_at)
         }
         Err(e) => return Err(e),

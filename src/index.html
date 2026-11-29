@@ -69,9 +69,13 @@ h2 { margin: 0; font-size: 13px; font-weight: 600; color: #44594D; }
 .editbtn:hover { background: #E3F3E8; color: #1B7A43; }
 .del:hover { background: #FBE9E7; color: #B42318; }
 .rowedit { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
-.rowedit-input { width: 100%; font-size: 14px; padding: 7px 10px; border-radius: 8px; border: 1px solid #BFE0C9; }
-.rowedit-time { width: 100%; font: inherit; font-size: 13px; padding: 5px 10px; border-radius: 8px; border: 1px solid #BFE0C9; color: #112019; background: #F3F8F4; }
-.rowedit-time:focus { outline: 2px solid #1B7A43; outline-offset: 1px; }
+.rowedit-input { width: 100%; font: inherit; font-size: 14px; padding: 7px 10px; border-radius: 8px; border: 1px solid #BFE0C9; color: #112019; background: #F3F8F4; }
+.rowedit-input:focus { outline: 2px solid #1B7A43; outline-offset: 1px; }
+.rowedit-when { display: flex; gap: 8px; flex-wrap: wrap; }
+.rowedit-when-col { flex: 1; min-width: 120px; display: flex; flex-direction: column; gap: 3px; }
+.rowedit-when-label { font-size: 11px; font-weight: 600; color: #44594D; }
+.rowedit-date, .rowedit-timepicker { width: 100%; font: inherit; font-size: 13px; padding: 5px 8px; border-radius: 8px; border: 1px solid #BFE0C9; color: #112019; background: #F3F8F4; }
+.rowedit-date:focus, .rowedit-timepicker:focus { outline: 2px solid #1B7A43; outline-offset: 1px; }
 .rowedit-footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
 .rowedit-hint { font-size: 12px; color: #44594D; font-variant-numeric: tabular-nums; }
 .rowedit-hint.error { color: #B42318; }
@@ -112,9 +116,11 @@ kbd { font: inherit; font-size: 12px; padding: 1px 6px; color: #112019; backgrou
   .track { background: #223629; }
   .row + .row { border-top-color: #223629; }
   .rowicon { background: #1C3A2A; color: #4BD98A; }
-  .rowedit-input { border-color: #2C5A40; }
-  .rowedit-time { background: #0E1913; color: #E9F4EC; border-color: #2C5A40; }
-  .rowedit-time:focus { outline-color: #4BD98A; }
+  .rowedit-input { background: #0E1913; color: #E9F4EC; border-color: #2C5A40; }
+  .rowedit-input:focus { outline-color: #4BD98A; }
+  .rowedit-when-label { color: #A3B9AA; }
+  .rowedit-date, .rowedit-timepicker { background: #0E1913; color: #E9F4EC; border-color: #2C5A40; }
+  .rowedit-date:focus, .rowedit-timepicker:focus { outline-color: #4BD98A; }
   .editbtn, .del { color: #93AA9B; }
   .editbtn:hover { background: #1C3A2A; color: #4BD98A; }
   .del:hover { background: #3A1F1C; color: #FF8A80; }

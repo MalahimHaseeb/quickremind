@@ -132,24 +132,57 @@ async function refreshList() {
       editInput.value = item.text;
       editInput.setAttribute("aria-label", "Edit reminder text");
 
-      // Time input — pre-filled with the current scheduled time
-      const timeInput = document.createElement("input");
-      timeInput.className = "rowedit-time";
-      timeInput.type = "datetime-local";
-      // Convert due_at (ms) to local datetime-local format: YYYY-MM-DDTHH:MM
+      // Date + Time row — two explicit inputs so both date AND time are always editable
       const d = new Date(item.due_at);
       const pad = (n) => String(n).padStart(2, "0");
-      const localIso = d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" +
-                       pad(d.getDate()) + "T" + pad(d.getHours()) + ":" + pad(d.getMinutes());
-      timeInput.value = localIso;
-      timeInput.setAttribute("aria-label", "Edit scheduled time");
+
+      const whenRow = document.createElement("div");
+      whenRow.className = "rowedit-when";
+
+      // Label: Date
+      const dateLabel = document.createElement("label");
+      dateLabel.className = "rowedit-when-label";
+      dateLabel.textContent = "Date";
+
+      const dateInput = document.createElement("input");
+      dateInput.className = "rowedit-date";
+      dateInput.type = "date";
+      dateInput.value = d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate());
+      // Minimum selectable date is today
+      const nowD = new Date();
+      dateInput.min = nowD.getFullYear() + "-" + pad(nowD.getMonth() + 1) + "-" + pad(nowD.getDate());
+      dateInput.setAttribute("aria-label", "Edit date");
+
+      // Label: Time
+      const timeLabel = document.createElement("label");
+      timeLabel.className = "rowedit-when-label";
+      timeLabel.textContent = "Time";
+
+      const timePicker = document.createElement("input");
+      timePicker.className = "rowedit-timepicker";
+      timePicker.type = "time";
+      timePicker.value = pad(d.getHours()) + ":" + pad(d.getMinutes());
+      timePicker.setAttribute("aria-label", "Edit time");
+
+      const dateCol = document.createElement("div");
+      dateCol.className = "rowedit-when-col";
+      dateCol.appendChild(dateLabel);
+      dateCol.appendChild(dateInput);
+
+      const timeCol = document.createElement("div");
+      timeCol.className = "rowedit-when-col";
+      timeCol.appendChild(timeLabel);
+      timeCol.appendChild(timePicker);
+
+      whenRow.appendChild(dateCol);
+      whenRow.appendChild(timeCol);
 
       const footer = document.createElement("div");
       footer.className = "rowedit-footer";
 
       const hint = document.createElement("span");
       hint.className = "rowedit-hint";
-      hint.textContent = "Edit text above and/or change the scheduled time";
+      hint.textContent = "Edit the reminder text, date, and/or time above";
 
       const actions = document.createElement("div");
       actions.className = "rowedit-actions";
@@ -169,49 +202,68 @@ async function refreshList() {
       saveEdit.type = "button";
       saveEdit.textContent = "Save";
 
+      const showHintError = (msg, focusEl) => {
+        hint.textContent = msg;
+        hint.classList.add("error");
+        if (focusEl) focusEl.focus();
+      };
+
       const commitEdit = async () => {
+        // Validate text
         const newText = editInput.value.trim();
         if (!newText) {
-          hint.textContent = "Reminder text cannot be empty";
-          hint.classList.add("error");
-          editInput.focus();
+          showHintError("Reminder text cannot be empty", editInput);
           return;
         }
-        // Determine due_at: use the time picker value if changed, otherwise keep original
-        let newDueAt = item.due_at;
-        if (timeInput.value) {
-          const picked = new Date(timeInput.value).getTime();
-          if (!isNaN(picked)) {
-            newDueAt = picked;
-            if (picked < Date.now()) {
-              hint.textContent = "That time is already in the past — pick a future time";
-              hint.classList.add("error");
-              timeInput.focus();
-              return;
-            }
-          }
+
+        // Validate date and time — both must be set
+        const dateVal = dateInput.value;
+        const timeVal = timePicker.value;
+        if (!dateVal) {
+          showHintError("Please pick a date", dateInput);
+          return;
         }
+        if (!timeVal) {
+          showHintError("Please pick a time", timePicker);
+          return;
+        }
+
+        // Parse combined datetime in local timezone
+        const picked = new Date(dateVal + "T" + timeVal).getTime();
+        if (isNaN(picked)) {
+          showHintError("Invalid date or time — please re-select", dateInput);
+          return;
+        }
+
+        // Must be strictly in the future (not just equal to now)
+        if (picked <= Date.now()) {
+          showHintError("That date and time is in the past — pick a future time", timePicker);
+          return;
+        }
+
+        saveEdit.disabled = true;
+        cancelEdit.disabled = true;
         try {
           await invoke("update_reminder", {
             id: item.id,
             text: newText,
-            fallbackDueAt: newDueAt,
+            fallbackDueAt: picked,
           });
           editingId = null;
           setStatus("Reminder updated", false);
           await refreshList();
           input.focus();
         } catch (e) {
-          hint.textContent = String(e);
-          hint.classList.add("error");
-          editInput.focus();
+          showHintError(String(e), editInput);
+          saveEdit.disabled = false;
+          cancelEdit.disabled = false;
         }
       };
 
       saveEdit.addEventListener("click", commitEdit);
 
-      // Enter in text field commits; Escape cancels
-      editInput.addEventListener("keydown", (event) => {
+      // Shared keydown handler for all edit fields
+      const editKeydown = (event) => {
         if (event.key === "Enter") {
           event.preventDefault();
           event.stopPropagation();
@@ -223,29 +275,26 @@ async function refreshList() {
           refreshList();
           input.focus();
         }
-      });
+      };
+      editInput.addEventListener("keydown", editKeydown);
+      dateInput.addEventListener("keydown", editKeydown);
+      timePicker.addEventListener("keydown", editKeydown);
 
-      // Enter in time field also commits
-      timeInput.addEventListener("keydown", (event) => {
-        if (event.key === "Enter") {
-          event.preventDefault();
-          event.stopPropagation();
-          commitEdit();
-        } else if (event.key === "Escape") {
-          event.preventDefault();
-          event.stopPropagation();
-          editingId = null;
-          refreshList();
-          input.focus();
-        }
-      });
+      // Clear the error hint whenever the user changes any field
+      const clearHint = () => {
+        hint.classList.remove("error");
+        hint.textContent = "Edit the reminder text, date, and/or time above";
+      };
+      editInput.addEventListener("input", clearHint);
+      dateInput.addEventListener("change", clearHint);
+      timePicker.addEventListener("change", clearHint);
 
       actions.appendChild(cancelEdit);
       actions.appendChild(saveEdit);
       footer.appendChild(hint);
       footer.appendChild(actions);
       form.appendChild(editInput);
-      form.appendChild(timeInput);
+      form.appendChild(whenRow);
       form.appendChild(footer);
       row.appendChild(form);
       focusInput = editInput;
