@@ -4,7 +4,7 @@ Press a shortcut. Say what to remember. Get reminded out loud, right on time.
 
 # Demo
 
-https://github.com/user-attachments/assets/fc18a915-7619-41d8-8364-39e4f365209b
+https://github.com/user-attachments/assets/fd585293-0957-4cab-a822-f19139b7be09
 
 ## Why I built this
 
