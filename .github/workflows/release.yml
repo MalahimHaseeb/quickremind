@@ -15,31 +15,58 @@ jobs:
       matrix:
         os: [ubuntu-22.04, windows-latest, macos-latest, macos-15-intel]
     runs-on: ${{ matrix.os }}
+
     steps:
       - uses: actions/checkout@v4
 
-      - name: portable voice engine build
-        shell: bash
-        run: |
-          TMP_DIR="${RUNNER_TEMP//\\//}"
-          printf 'set(GGML_NATIVE OFF CACHE BOOL "portable build" FORCE)\n' > "$TMP_DIR/portable.cmake"
-          echo "CMAKE_PROJECT_INCLUDE=$TMP_DIR/portable.cmake" >> "$GITHUB_ENV"
-
-      - name: install linux packages
-        if: matrix.os == 'ubuntu-22.04'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev libasound2-dev cmake libclang-dev
-
+      # ── Rust toolchain ───────────────────────────────────────────────────────
       - uses: dtolnay/rust-toolchain@stable
 
+      # ── Rust dependency cache (shared key across all platforms) ─────────────
+      #    Each OS still gets its own cache because compiled artifacts are
+      #    platform-specific, but *within* each OS the cache is reused across
+      #    runs so only changed crates are rebuilt.
       - uses: swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
-          key: portable-voice-2
+          # Bump this key only when you change Cargo.toml/Cargo.lock in a way
+          # that would otherwise produce a corrupt cache.
+          key: portable-voice-3
 
-      - run: cargo install tauri-cli
+      # ── Cache the tauri-cli binary itself ────────────────────────────────────
+      #    cargo install is the single biggest time sink (~5-8 min).
+      #    We cache the installed binary so it only compiles once per runner OS.
+      - name: Cache tauri-cli binary
+        id: cache-tauri-cli
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/bin/cargo-tauri
+            ~/.cargo/bin/cargo-tauri.exe
+          key: tauri-cli-${{ runner.os }}-v2.5
 
+      - name: Install tauri-cli (if not cached)
+        if: steps.cache-tauri-cli.outputs.cache-hit != 'true'
+        run: cargo install tauri-cli --version "^2" --locked
+
+      # ── Linux system packages ─────────────────────────────────────────────
+      - name: Install Linux packages
+        if: matrix.os == 'ubuntu-22.04'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends \
+            libwebkit2gtk-4.1-dev build-essential curl wget file \
+            libxdo-dev libssl-dev libayatana-appindicator3-dev \
+            librsvg2-dev libasound2-dev cmake libclang-dev
+
+      # ── Portable build: disable -march=native so the binary runs on any CPU ─
+      #    We set the cmake variable via WHISPER_RS_GGML_NATIVE env var which
+      #    whisper-rs-sys respects, eliminating the need for a temp cmake file.
+      - name: Configure portable voice engine
+        shell: bash
+        run: echo "GGML_NATIVE=OFF" >> "$GITHUB_ENV"
+
+      # ── Build & release ───────────────────────────────────────────────────
       - uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

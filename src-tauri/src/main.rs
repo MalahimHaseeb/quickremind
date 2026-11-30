@@ -225,14 +225,24 @@ fn model_status(app: AppHandle, state: State<AppState>) -> Result<bool, String> 
 }
 
 #[tauri::command]
-async fn start_recording(state: State<'_, AppState>) -> Result<(), String> {
+async fn start_recording(app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
     if state.recording.lock().unwrap().is_some() {
         return Ok(());
     }
+    let model = voice::model_path(&model_dir(&app)?);
+    if !model.exists() {
+        return Err("Voice model is still downloading".to_string());
+    }
     let gen = state.recording_gen.load(Ordering::SeqCst);
-    let rec = tauri::async_runtime::spawn_blocking(voice::start)
-        .await
-        .map_err(|e| e.to_string())??;
+    let emit_app = app.clone();
+    let rec = tauri::async_runtime::spawn_blocking(move || {
+        voice::start(model, move |partial| {
+            let _ = emit_app.emit("voice-partial", partial);
+        })
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+
     let leftover = {
         let mut slot = state.recording.lock().unwrap();
         if state.recording_gen.load(Ordering::SeqCst) != gen || slot.is_some() {

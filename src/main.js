@@ -585,25 +585,30 @@ async function startListening() {
 
   state = "listening";
   setMic(true);
-  setStatus("Listening. Speak now, then press Enter", false);
+  setStatus("Listening\u2026 speak now, then press Enter or the mic button", false);
 }
 
 async function stopListening() {
   state = "thinking";
   setMic(false);
-  setStatus("Finishing up", false);
+  // Keep whatever partial text is already shown while we wait for the final pass
+  const partialSnapshot = input.value.trim();
+  if (!partialSnapshot) {
+    setStatus("Finishing up\u2026", false);
+  }
   try {
     await wait(TAIL_DELAY);
-    setStatus("Thinking", false);
+    setStatus("Transcribing\u2026", false);
     const text = await invoke("stop_recording");
-    if (!text) {
+    const final = text || partialSnapshot;
+    if (!final) {
       state = "idle";
-      setStatus("Heard nothing. Type it or press the green button to try again", false);
+      setStatus("Heard nothing. Type it or press the mic button to try again", false);
       input.focus();
       return;
     }
-    input.value = text;
-    await previewText(text);
+    input.value = final;
+    await previewText(final);
   } catch (e) {
     state = "idle";
     setStatus(String(e) + ". Type your reminder instead", true);
@@ -757,6 +762,17 @@ listen("model-ready", () => {
 listen("model-error", (event) => {
   modelReady = false;
   setModel(String(event.payload), null);
+});
+
+// Live partial transcription: update the input box in real time while recording
+listen("voice-partial", (event) => {
+  if (state !== "listening") return;
+  const partial = String(event.payload).trim();
+  if (partial) {
+    input.value = partial;
+    // Auto-scroll the single-line input to the end so the latest words are visible
+    input.scrollLeft = input.scrollWidth;
+  }
 });
 
 checkModel();

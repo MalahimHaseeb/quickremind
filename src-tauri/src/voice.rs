@@ -3,7 +3,7 @@ use regex::Regex;
 use std::fs::{self, File};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::mpsc::{channel, Sender};
 use std::sync::{Arc, Mutex, Once};
 use std::thread::{self, JoinHandle};
@@ -12,12 +12,13 @@ use whisper_rs::{FullParams, SamplingStrategy, WhisperContext, WhisperContextPar
 
 const MAX_SECONDS: u64 = 30;
 const TARGET_RATE: u32 = 16000;
-const MODEL_FILE: &str = "ggml-base.en-q5_1.bin";
+const MODEL_FILE: &str = "ggml-tiny.en-q8_0.bin";
 const MODEL_URL: &str =
-    "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.en-q5_1.bin";
+    "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny.en-q8_0.bin";
 const MIN_MODEL_BYTES: u64 = 10_000_000;
 const HINT: &str = "Remind me to call mom at 5:30 pm tomorrow.";
 const IDLE_UNLOAD_SECS: u64 = 180;
+const STREAM_INTERVAL_MS: u64 = 500;
 
 type Captured = Result<(Vec<f32>, u32), String>;
 
@@ -29,18 +30,7 @@ static WATCHER: Once = Once::new();
 pub struct Recording {
     stop: Arc<AtomicBool>,
     handle: JoinHandle<Captured>,
-}
-
-#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
-pub fn cpu_supported() -> bool {
-    is_x86_feature_detected!("avx2")
-        && is_x86_feature_detected!("fma")
-        && is_x86_feature_detected!("f16c")
-}
-
-#[cfg(not(any(target_arch = "x86", target_arch = "x86_64")))]
-pub fn cpu_supported() -> bool {
-    true
+    stream_handle: Option<JoinHandle<()>>,
 }
 
 pub fn model_path(dir: &Path) -> PathBuf {
@@ -191,7 +181,12 @@ fn push<T: Copy>(buf: &Arc<Mutex<Vec<f32>>>, data: &[T], channels: usize, conv: 
     }
 }
 
-fn capture(stop: Arc<AtomicBool>, ready: &Sender<Result<(), String>>) -> Captured {
+fn capture(
+    stop: Arc<AtomicBool>,
+    buffer: Arc<Mutex<Vec<f32>>>,
+    sample_rate_out: Arc<AtomicU32>,
+    ready: &Sender<Result<(), String>>,
+) -> Captured {
     let host = cpal::default_host();
     let device = host
         .default_input_device()
@@ -202,7 +197,7 @@ fn capture(stop: Arc<AtomicBool>, ready: &Sender<Result<(), String>>) -> Capture
     let format = config.sample_format();
     let stream_config: cpal::StreamConfig = config.into();
 
-    let buffer = Arc::new(Mutex::new(Vec::<f32>::new()));
+    sample_rate_out.store(sample_rate, Ordering::Release);
     let buf = buffer.clone();
     let err_fn = |_e: cpal::StreamError| {};
 
@@ -246,18 +241,76 @@ fn capture(stop: Arc<AtomicBool>, ready: &Sender<Result<(), String>>) -> Capture
     Ok((samples, sample_rate))
 }
 
-pub fn start() -> Result<Recording, String> {
-    if !cpu_supported() {
-        return Err("This computer's processor is too old for voice".to_string());
+fn spawn_stream_worker<F>(
+    stop: Arc<AtomicBool>,
+    buffer: Arc<Mutex<Vec<f32>>>,
+    sample_rate: Arc<AtomicU32>,
+    model: PathBuf,
+    on_partial: F,
+) -> JoinHandle<()>
+where
+    F: Fn(String) + Send + 'static,
+{
+    thread::spawn(move || {
+        let mut last_len: usize = 0;
+        let mut last_text = String::new();
+
+        while !stop.load(Ordering::Relaxed) {
+            for _ in 0..(STREAM_INTERVAL_MS / 50) {
+                if stop.load(Ordering::Relaxed) {
+                    return;
+                }
+                thread::sleep(Duration::from_millis(50));
+            }
+            if stop.load(Ordering::Relaxed) || !model.exists() {
+                continue;
+            }
+            let rate = sample_rate.load(Ordering::Acquire);
+            if rate == 0 {
+                continue;
+            }
+            let samples = match buffer.try_lock() {
+                Ok(guard) => guard.clone(),
+                Err(_) => continue,
+            };
+            let mut audio = resample(&samples, rate, TARGET_RATE);
+            if audio.len() < 8000 || audio.len() <= last_len + 1600 {
+                continue;
+            }
+            last_len = audio.len();
+            if audio.len() < 17600 {
+                audio.resize(17600, 0.0);
+            }
+            if let Ok(text) = transcribe(&model, &audio) {
+                if !text.is_empty() && text != last_text && !stop.load(Ordering::Relaxed) {
+                    last_text = text.clone();
+                    on_partial(text);
+                }
+            }
+        }
+    })
+}
+
+pub fn start<F>(model: PathBuf, on_partial: F) -> Result<Recording, String>
+where
+    F: Fn(String) + Send + 'static,
+{
+    if let Ok(mut known) = MODEL.lock() {
+        *known = Some(model.clone());
     }
     warm_in_background();
 
     let stop = Arc::new(AtomicBool::new(false));
-    let stop_thread = stop.clone();
+    let buffer = Arc::new(Mutex::new(Vec::<f32>::new()));
+    let sample_rate = Arc::new(AtomicU32::new(0));
+
+    let stop_capture = stop.clone();
+    let buf_capture = buffer.clone();
+    let rate_capture = sample_rate.clone();
     let (ready_tx, ready_rx) = channel::<Result<(), String>>();
 
     let handle = thread::spawn(move || {
-        let result = capture(stop_thread, &ready_tx);
+        let result = capture(stop_capture, buf_capture, rate_capture, &ready_tx);
         if let Err(e) = &result {
             let _ = ready_tx.send(Err(e.clone()));
         }
@@ -265,7 +318,20 @@ pub fn start() -> Result<Recording, String> {
     });
 
     match ready_rx.recv_timeout(Duration::from_secs(3)) {
-        Ok(Ok(())) => Ok(Recording { stop, handle }),
+        Ok(Ok(())) => {
+            let stream_handle = Some(spawn_stream_worker(
+                stop.clone(),
+                buffer,
+                sample_rate,
+                model,
+                on_partial,
+            ));
+            Ok(Recording {
+                stop,
+                handle,
+                stream_handle,
+            })
+        }
         Ok(Err(e)) => {
             let _ = handle.join();
             Err(e)
@@ -280,6 +346,9 @@ pub fn start() -> Result<Recording, String> {
 pub fn cancel(rec: Recording) {
     rec.stop.store(true, Ordering::Relaxed);
     let _ = rec.handle.join();
+    if let Some(sh) = rec.stream_handle {
+        let _ = sh.join();
+    }
 }
 
 fn resample(input: &[f32], from: u32, to: u32) -> Vec<f32> {
@@ -368,6 +437,10 @@ fn transcribe(model: &Path, audio: &[f32]) -> Result<String, String> {
 
 pub fn finish(rec: Recording, model: &Path) -> Result<String, String> {
     rec.stop.store(true, Ordering::Relaxed);
+    // Wait for the streaming worker to stop before we touch the model context.
+    if let Some(sh) = rec.stream_handle {
+        let _ = sh.join();
+    }
     let (samples, rate) = rec
         .handle
         .join()
@@ -375,9 +448,6 @@ pub fn finish(rec: Recording, model: &Path) -> Result<String, String> {
 
     if !model.exists() {
         return Err("Voice model is still downloading".to_string());
-    }
-    if let Ok(mut known) = MODEL.lock() {
-        *known = Some(model.to_path_buf());
     }
 
     let mut audio = resample(&samples, rate, TARGET_RATE);
