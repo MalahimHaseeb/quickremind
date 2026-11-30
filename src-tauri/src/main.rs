@@ -235,10 +235,17 @@ async fn start_recording(app: AppHandle, state: State<'_, AppState>) -> Result<(
     }
     let gen = state.recording_gen.load(Ordering::SeqCst);
     let emit_app = app.clone();
+    let stop_app = app.clone();
     let rec = tauri::async_runtime::spawn_blocking(move || {
-        voice::start(model, move |partial| {
-            let _ = emit_app.emit("voice-partial", partial);
-        })
+        voice::start(
+            model,
+            move |partial| {
+                let _ = emit_app.emit("voice-partial", partial);
+            },
+            move || {
+                let _ = stop_app.emit("voice-auto-stop", ());
+            },
+        )
     })
     .await
     .map_err(|e| e.to_string())??;

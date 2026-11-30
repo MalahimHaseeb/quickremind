@@ -775,5 +775,12 @@ listen("voice-partial", (event) => {
   }
 });
 
+// Auto-stop when silence is detected after speaking
+listen("voice-auto-stop", () => {
+  if (state === "listening") {
+    stopListening();
+  }
+});
+
 checkModel();
 refreshList();

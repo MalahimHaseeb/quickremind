@@ -19,6 +19,10 @@ const MIN_MODEL_BYTES: u64 = 10_000_000;
 const HINT: &str = "Remind me to call mom at 5:30 pm tomorrow.";
 const IDLE_UNLOAD_SECS: u64 = 180;
 const STREAM_INTERVAL_MS: u64 = 500;
+// Voice activity detection (auto-stop on silence)
+const SILENCE_THRESHOLD: f32 = 0.015; // RMS energy below this = silence
+const MIN_SPEECH_SECS: f64 = 0.4;     // must detect speech for 400ms before silence tracking starts
+const TRAILING_SILENCE_SECS: f64 = 1.5; // 1.5s of silence after speech = auto-stop
 
 type Captured = Result<(Vec<f32>, u32), String>;
 
@@ -181,8 +185,19 @@ fn push<T: Copy>(buf: &Arc<Mutex<Vec<f32>>>, data: &[T], channels: usize, conv: 
     }
 }
 
+fn rms_of_tail(buf: &[f32], rate: u32, window_ms: u32) -> f32 {
+    let window = ((rate as f32 * window_ms as f32 / 1000.0) as usize).max(1);
+    let slice = &buf[buf.len().saturating_sub(window)..];
+    if slice.is_empty() {
+        return 0.0;
+    }
+    let sum: f32 = slice.iter().map(|s| s * s).sum();
+    (sum / slice.len() as f32).sqrt()
+}
+
 fn capture(
     stop: Arc<AtomicBool>,
+    auto_stopped: Arc<AtomicBool>,
     buffer: Arc<Mutex<Vec<f32>>>,
     sample_rate_out: Arc<AtomicU32>,
     ready: &Sender<Result<(), String>>,
@@ -231,9 +246,53 @@ fn capture(
     stream.play().map_err(|e| e.to_string())?;
     let _ = ready.send(Ok(()));
 
+    // ── Voice Activity Detection ─────────────────────────────────────────────
+    // Phase 1: wait for the user to actually start speaking.
+    // Phase 2: once speech is detected, watch for TRAILING_SILENCE_SECS of
+    //          silence and then auto-stop, as if the user pressed the button.
     let started = Instant::now();
+    let mut speech_started_at: Option<Instant> = None;
+    let mut silent_since: Option<Instant> = None;
+
     while !stop.load(Ordering::Relaxed) && started.elapsed() < Duration::from_secs(MAX_SECONDS) {
         thread::sleep(Duration::from_millis(40));
+
+        // Try to read the last ~60ms of audio without blocking the audio callback.
+        let energy = match buffer.try_lock() {
+            Ok(guard) if !guard.is_empty() => rms_of_tail(&guard, sample_rate, 60),
+            _ => continue,
+        };
+
+        // Skip the very first 200ms (mic warm-up clicks / noise burst on Windows).
+        if started.elapsed().as_secs_f64() < 0.2 {
+            continue;
+        }
+
+        if energy > SILENCE_THRESHOLD {
+            // ── Loud frame: speech or noise ─────────────────────────────────
+            if speech_started_at.is_none() {
+                speech_started_at = Some(Instant::now());
+            }
+            silent_since = None; // reset silence counter on every loud frame
+        } else {
+            // ── Quiet frame ─────────────────────────────────────────────────
+            // Only start counting trailing silence after we confirmed speech.
+            let speech_secs = speech_started_at
+                .map(|t| t.elapsed().as_secs_f64())
+                .unwrap_or(0.0);
+            if speech_secs >= MIN_SPEECH_SECS {
+                let now = Instant::now();
+                let silent_secs = silent_since
+                    .get_or_insert(now)
+                    .elapsed()
+                    .as_secs_f64();
+                if silent_secs >= TRAILING_SILENCE_SECS {
+                    // Auto-stop: silence detected after confirmed speech.
+                    auto_stopped.store(true, Ordering::Release);
+                    break;
+                }
+            }
+        }
     }
     drop(stream);
 
@@ -241,28 +300,39 @@ fn capture(
     Ok((samples, sample_rate))
 }
 
-fn spawn_stream_worker<F>(
+fn spawn_stream_worker<F, G>(
     stop: Arc<AtomicBool>,
+    auto_stopped: Arc<AtomicBool>,
     buffer: Arc<Mutex<Vec<f32>>>,
     sample_rate: Arc<AtomicU32>,
     model: PathBuf,
     on_partial: F,
+    on_auto_stop: G,
 ) -> JoinHandle<()>
 where
     F: Fn(String) + Send + 'static,
+    G: Fn() + Send + 'static,
 {
     thread::spawn(move || {
         let mut last_len: usize = 0;
         let mut last_text = String::new();
 
         while !stop.load(Ordering::Relaxed) {
+            if auto_stopped.load(Ordering::Acquire) {
+                on_auto_stop();
+                return;
+            }
             for _ in 0..(STREAM_INTERVAL_MS / 50) {
                 if stop.load(Ordering::Relaxed) {
                     return;
                 }
+                if auto_stopped.load(Ordering::Acquire) {
+                    on_auto_stop();
+                    return;
+                }
                 thread::sleep(Duration::from_millis(50));
             }
-            if stop.load(Ordering::Relaxed) || !model.exists() {
+            if stop.load(Ordering::Relaxed) || auto_stopped.load(Ordering::Acquire) || !model.exists() {
                 continue;
             }
             let rate = sample_rate.load(Ordering::Acquire);
@@ -291,9 +361,10 @@ where
     })
 }
 
-pub fn start<F>(model: PathBuf, on_partial: F) -> Result<Recording, String>
+pub fn start<F, G>(model: PathBuf, on_partial: F, on_auto_stop: G) -> Result<Recording, String>
 where
     F: Fn(String) + Send + 'static,
+    G: Fn() + Send + 'static,
 {
     if let Ok(mut known) = MODEL.lock() {
         *known = Some(model.clone());
@@ -301,16 +372,24 @@ where
     warm_in_background();
 
     let stop = Arc::new(AtomicBool::new(false));
+    let auto_stopped = Arc::new(AtomicBool::new(false));
     let buffer = Arc::new(Mutex::new(Vec::<f32>::new()));
     let sample_rate = Arc::new(AtomicU32::new(0));
 
     let stop_capture = stop.clone();
+    let auto_capture = auto_stopped.clone();
     let buf_capture = buffer.clone();
     let rate_capture = sample_rate.clone();
     let (ready_tx, ready_rx) = channel::<Result<(), String>>();
 
     let handle = thread::spawn(move || {
-        let result = capture(stop_capture, buf_capture, rate_capture, &ready_tx);
+        let result = capture(
+            stop_capture,
+            auto_capture,
+            buf_capture,
+            rate_capture,
+            &ready_tx,
+        );
         if let Err(e) = &result {
             let _ = ready_tx.send(Err(e.clone()));
         }
@@ -321,10 +400,12 @@ where
         Ok(Ok(())) => {
             let stream_handle = Some(spawn_stream_worker(
                 stop.clone(),
+                auto_stopped.clone(),
                 buffer,
                 sample_rate,
                 model,
                 on_partial,
+                on_auto_stop,
             ));
             Ok(Recording {
                 stop,

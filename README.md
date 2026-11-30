@@ -36,13 +36,13 @@ Your computer may say the app is from an unknown publisher or potentially unsafe
 
 ## First time you open it
 
-QuickRemind downloads its voice model once. It is about 57 MB, so you need internet for that one time. You can type reminders while it downloads. After that, voice works without internet.
+QuickRemind downloads its voice model once. It is about 42 MB, so you need internet for that one time. You can type reminders while it downloads. After that, voice works without internet.
 
 ## How to use it
 
 1. Press **Ctrl + Shift + Space** from anywhere. If that does not work on your computer, **Ctrl + Alt + R** also opens it, or click the QuickRemind icon in the top bar and choose Add reminder.
-2. Say what and when. For example: "Remind me tomorrow at 8 am to take my charger"
-3. Press **Enter** when you finish speaking. It shows what it understood and saves it after a moment. Press **Edit** to change it or **Esc** to cancel.
+2. Click the microphone button and say what and when (for example: "Remind me tomorrow at 8 am to take my charger"). Your words appear in the box as you speak.
+3. Pause for a moment when you finish speaking (or press **Enter** / click the microphone button). It stops automatically, shows what it understood, and lets you press **Enter** or **Save** to add it, **Edit** to change it, or **Esc** to cancel.
 4. At the time you chose, it speaks the reminder out loud.
 
 You can also type instead of speaking.
