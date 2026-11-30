@@ -3,11 +3,11 @@ use regex::Regex;
 use std::fs::{self, File};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{channel, Sender};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, Once};
 use std::thread::{self, JoinHandle};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use whisper_rs::{FullParams, SamplingStrategy, WhisperContext, WhisperContextParameters};
 
 const MAX_SECONDS: u64 = 30;
@@ -17,12 +17,30 @@ const MODEL_URL: &str =
     "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.en-q5_1.bin";
 const MIN_MODEL_BYTES: u64 = 10_000_000;
 const HINT: &str = "Remind me to call mom at 5:30 pm tomorrow.";
+const IDLE_UNLOAD_SECS: u64 = 180;
 
 type Captured = Result<(Vec<f32>, u32), String>;
+
+static CONTEXT: Mutex<Option<WhisperContext>> = Mutex::new(None);
+static MODEL: Mutex<Option<PathBuf>> = Mutex::new(None);
+static LAST_USED: AtomicU64 = AtomicU64::new(0);
+static WATCHER: Once = Once::new();
 
 pub struct Recording {
     stop: Arc<AtomicBool>,
     handle: JoinHandle<Captured>,
+}
+
+#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+pub fn cpu_supported() -> bool {
+    is_x86_feature_detected!("avx2")
+        && is_x86_feature_detected!("fma")
+        && is_x86_feature_detected!("f16c")
+}
+
+#[cfg(not(any(target_arch = "x86", target_arch = "x86_64")))]
+pub fn cpu_supported() -> bool {
+    true
 }
 
 pub fn model_path(dir: &Path) -> PathBuf {
@@ -31,6 +49,69 @@ pub fn model_path(dir: &Path) -> PathBuf {
 
 pub fn model_ready(dir: &Path) -> bool {
     model_path(dir).exists()
+}
+
+fn now_secs() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+fn start_watcher() {
+    WATCHER.call_once(|| {
+        thread::spawn(|| -> () {
+            loop {
+                thread::sleep(Duration::from_secs(60));
+                let idle = now_secs().saturating_sub(LAST_USED.load(Ordering::Relaxed));
+                if idle >= IDLE_UNLOAD_SECS {
+                    if let Ok(mut guard) = CONTEXT.try_lock() {
+                        *guard = None;
+                    }
+                }
+            }
+        });
+    });
+}
+
+fn with_context<T, F>(model: &Path, work: F) -> Result<T, String>
+where
+    F: FnOnce(&WhisperContext) -> Result<T, String>,
+{
+    start_watcher();
+    let mut guard = CONTEXT
+        .lock()
+        .map_err(|_| "Voice engine is busy".to_string())?;
+    LAST_USED.store(now_secs(), Ordering::Relaxed);
+
+    if guard.is_none() {
+        let path = model.to_str().ok_or("Bad model path".to_string())?;
+        match WhisperContext::new_with_params(path, WhisperContextParameters::default()) {
+            Ok(ctx) => *guard = Some(ctx),
+            Err(_) => {
+                let _ = fs::remove_file(model);
+                return Err("Voice model was damaged. It will download again".to_string());
+            }
+        }
+    }
+
+    let result = match guard.as_ref() {
+        Some(ctx) => work(ctx),
+        None => Err("Voice engine failed to start".to_string()),
+    };
+    LAST_USED.store(now_secs(), Ordering::Relaxed);
+    result
+}
+
+fn warm_in_background() {
+    let known = MODEL.lock().ok().and_then(|g| g.clone());
+    if let Some(path) = known {
+        thread::spawn(move || {
+            if path.exists() {
+                let _ = with_context(&path, |_| Ok(()));
+            }
+        });
+    }
 }
 
 fn fetch<F: Fn(u64, u64)>(part: &Path, on_progress: &F) -> Result<(), String> {
@@ -166,6 +247,11 @@ fn capture(stop: Arc<AtomicBool>, ready: &Sender<Result<(), String>>) -> Capture
 }
 
 pub fn start() -> Result<Recording, String> {
+    if !cpu_supported() {
+        return Err("This computer's processor is too old for voice".to_string());
+    }
+    warm_in_background();
+
     let stop = Arc::new(AtomicBool::new(false));
     let stop_thread = stop.clone();
     let (ready_tx, ready_rx) = channel::<Result<(), String>>();
@@ -234,36 +320,46 @@ fn is_empty_or_hint(text: &str) -> bool {
 }
 
 fn transcribe(model: &Path, audio: &[f32]) -> Result<String, String> {
-    let path = model.to_str().ok_or("Bad model path".to_string())?;
-    let ctx = match WhisperContext::new_with_params(path, WhisperContextParameters::default()) {
-        Ok(c) => c,
-        Err(_) => {
-            let _ = fs::remove_file(model);
-            return Err("Voice model was damaged. It will download again".to_string());
+    let seconds = audio.len() as f32 / TARGET_RATE as f32;
+    let audio_ctx = ((seconds * 50.0) as i32 + 250).clamp(500, 1500);
+    let threads = thread::available_parallelism()
+        .map(|n| n.get() as i32)
+        .unwrap_or(2)
+        .clamp(1, 6);
+
+    let raw = with_context(model, |ctx| {
+        let mut state = ctx.create_state().map_err(|e| e.to_string())?;
+
+        let mut params = FullParams::new(SamplingStrategy::Greedy { best_of: 1 });
+        params.set_language(Some("en"));
+        params.set_translate(false);
+        params.set_initial_prompt(HINT);
+        params.set_no_context(true);
+        params.set_no_timestamps(true);
+        params.set_single_segment(true);
+        params.set_suppress_blank(true);
+        params.set_suppress_non_speech_tokens(true);
+        params.set_temperature_inc(0.0);
+        params.set_audio_ctx(audio_ctx);
+        params.set_n_threads(threads);
+        params.set_print_progress(false);
+        params.set_print_realtime(false);
+        params.set_print_special(false);
+        params.set_print_timestamps(false);
+
+        state.full(params, audio).map_err(|e| e.to_string())?;
+
+        let count = state.full_n_segments().map_err(|e| e.to_string())?;
+        let mut text = String::new();
+        for i in 0..count {
+            let piece = state.full_get_segment_text(i).map_err(|e| e.to_string())?;
+            text.push_str(&piece);
+            text.push(' ');
         }
-    };
-    let mut state = ctx.create_state().map_err(|e| e.to_string())?;
+        Ok(text)
+    })?;
 
-    let mut params = FullParams::new(SamplingStrategy::Greedy { best_of: 1 });
-    params.set_language(Some("en"));
-    params.set_initial_prompt(HINT);
-    params.set_print_progress(false);
-    params.set_print_realtime(false);
-    params.set_print_special(false);
-    params.set_print_timestamps(false);
-    params.set_n_threads(4);
-
-    state.full(params, audio).map_err(|e| e.to_string())?;
-
-    let count = state.full_n_segments().map_err(|e| e.to_string())?;
-    let mut text = String::new();
-    for i in 0..count {
-        let piece = state.full_get_segment_text(i).map_err(|e| e.to_string())?;
-        text.push_str(&piece);
-        text.push(' ');
-    }
-
-    let cleaned = clean_transcript(&text);
+    let cleaned = clean_transcript(&raw);
     if is_empty_or_hint(&cleaned) {
         return Ok(String::new());
     }
@@ -279,6 +375,9 @@ pub fn finish(rec: Recording, model: &Path) -> Result<String, String> {
 
     if !model.exists() {
         return Err("Voice model is still downloading".to_string());
+    }
+    if let Ok(mut known) = MODEL.lock() {
+        *known = Some(model.to_path_buf());
     }
 
     let mut audio = resample(&samples, rate, TARGET_RATE);
