@@ -19,23 +19,16 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # ── Rust toolchain ───────────────────────────────────────────────────────
+      # ── Rust toolchain ──────────────────────────────────────────────────────
       - uses: dtolnay/rust-toolchain@stable
 
-      # ── Rust dependency cache (shared key across all platforms) ─────────────
-      #    Each OS still gets its own cache because compiled artifacts are
-      #    platform-specific, but *within* each OS the cache is reused across
-      #    runs so only changed crates are rebuilt.
+      # ── Rust dependency cache ───────────────────────────────────────────────
       - uses: swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
-          # Bump this key only when you change Cargo.toml/Cargo.lock in a way
-          # that would otherwise produce a corrupt cache.
-          key: portable-voice-3
+          key: portable-voice-4
 
-      # ── Cache the tauri-cli binary itself ────────────────────────────────────
-      #    cargo install is the single biggest time sink (~5-8 min).
-      #    We cache the installed binary so it only compiles once per runner OS.
+      # ── Cache the tauri-cli binary (saves 5-8 min per runner) ──────────────
       - name: Cache tauri-cli binary
         id: cache-tauri-cli
         uses: actions/cache@v4
@@ -43,13 +36,14 @@ jobs:
           path: |
             ~/.cargo/bin/cargo-tauri
             ~/.cargo/bin/cargo-tauri.exe
-          key: tauri-cli-${{ runner.os }}-v2.5
+            ~\.cargo\bin\cargo-tauri.exe
+          key: tauri-cli-${{ runner.os }}-${{ runner.arch }}-v2-6
 
       - name: Install tauri-cli (if not cached)
         if: steps.cache-tauri-cli.outputs.cache-hit != 'true'
         run: cargo install tauri-cli --version "^2" --locked
 
-      # ── Linux system packages ─────────────────────────────────────────────
+      # ── Linux system packages ───────────────────────────────────────────────
       - name: Install Linux packages
         if: matrix.os == 'ubuntu-22.04'
         run: |
@@ -59,14 +53,18 @@ jobs:
             libxdo-dev libssl-dev libayatana-appindicator3-dev \
             librsvg2-dev libasound2-dev cmake libclang-dev
 
-      # ── Portable build: disable -march=native so the binary runs on any CPU ─
-      #    We set the cmake variable via WHISPER_RS_GGML_NATIVE env var which
-      #    whisper-rs-sys respects, eliminating the need for a temp cmake file.
+      # ── Portable build: disable -march=native ──────────────────────────────
+      #    CMAKE_PROJECT_INCLUDE makes cmake include our file at project start,
+      #    which forces GGML_NATIVE=OFF so the binary works on any CPU (not just
+      #    the GitHub Actions runner's CPU). This is the correct cmake approach.
       - name: Configure portable voice engine
         shell: bash
-        run: echo "GGML_NATIVE=OFF" >> "$GITHUB_ENV"
+        run: |
+          TMP_DIR="${RUNNER_TEMP//\\//}"
+          printf 'set(GGML_NATIVE OFF CACHE BOOL "portable build" FORCE)\n' > "$TMP_DIR/portable.cmake"
+          echo "CMAKE_PROJECT_INCLUDE=$TMP_DIR/portable.cmake" >> "$GITHUB_ENV"
 
-      # ── Build & release ───────────────────────────────────────────────────
+      # ── Build & release ─────────────────────────────────────────────────────
       - uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
