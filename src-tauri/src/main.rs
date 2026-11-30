@@ -42,6 +42,8 @@ struct ListItem {
     text: String,
     when: String,
     due_at: i64,
+    done: bool,
+    delivered: bool,
 }
 
 #[derive(Serialize, Clone)]
@@ -128,6 +130,8 @@ fn list_reminders(state: State<AppState>) -> Result<Vec<ListItem>, String> {
             text: r.text,
             when: format_local(r.due_at),
             due_at: r.due_at,
+            done: r.done,
+            delivered: r.delivered,
         })
         .collect())
 }
@@ -148,7 +152,7 @@ fn update_reminder(
         Ok(parsed) => (parsed.task, parsed.due_at),
         Err(e) if e.starts_with("I could not find a time") => {
             if fallback_due_at <= now.timestamp_millis() {
-                return Err("That date and time is in the past — pick a future time".to_string());
+                return Err("That date and time is in the past. Pick a future time".to_string());
             }
             (trimmed.to_string(), fallback_due_at)
         }
@@ -163,8 +167,28 @@ fn update_reminder(
 }
 
 #[tauri::command]
+fn toggle_done(state: State<AppState>, id: i64, done: bool) -> Result<(), String> {
+    state
+        .db
+        .set_done(id, done, scheduler::now_ms())
+        .map_err(|e| e.to_string())?;
+    state.wake.notify_one();
+    Ok(())
+}
+
+#[tauri::command]
 fn delete_reminder(state: State<AppState>, id: i64) -> Result<(), String> {
     state.db.delete(id).map_err(|e| e.to_string())?;
+    state.wake.notify_one();
+    Ok(())
+}
+
+#[tauri::command]
+fn clear_day(state: State<AppState>, start: i64, end: i64) -> Result<(), String> {
+    state
+        .db
+        .delete_range(start, end)
+        .map_err(|e| e.to_string())?;
     state.wake.notify_one();
     Ok(())
 }
@@ -244,7 +268,8 @@ async fn stop_recording(app: AppHandle, state: State<'_, AppState>) -> Result<St
         .map_err(|e| e.to_string())?
 }
 
-async fn deliver(app: AppHandle, reminder: Reminder, missed: bool) {
+async fn deliver(app: AppHandle, db: Db, reminder: Reminder, missed: bool) {
+    let id = reminder.id;
     let phrase = if missed {
         format!(
             "Reminder. You missed this one from {}. {}",
@@ -263,6 +288,9 @@ async fn deliver(app: AppHandle, reminder: Reminder, missed: bool) {
         .show();
 
     let _ = tauri::async_runtime::spawn_blocking(move || speech::speak(&phrase)).await;
+
+    let _ = db.mark_delivered(id);
+    let _ = app.emit("reminders-changed", ());
 }
 
 fn main() {
@@ -321,11 +349,13 @@ fn main() {
 
             let handle = app.handle().clone();
             let sched_db = db.clone();
+            let deliver_db = db.clone();
             let sched_wake = wake.clone();
             tauri::async_runtime::spawn(async move {
                 scheduler::run(sched_db, sched_wake, move |reminder, missed| {
                     let handle = handle.clone();
-                    async move { deliver(handle, reminder, missed).await }
+                    let db = deliver_db.clone();
+                    async move { deliver(handle, db, reminder, missed).await }
                 })
                 .await;
             });
@@ -385,7 +415,9 @@ fn main() {
             save_reminder,
             list_reminders,
             update_reminder,
+            toggle_done,
             delete_reminder,
+            clear_day,
             clear_all_reminders,
             hide_popup,
             model_status,

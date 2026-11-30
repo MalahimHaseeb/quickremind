@@ -1,4 +1,4 @@
-use rusqlite::{params, Connection};
+use rusqlite::{params, Connection, OptionalExtension};
 use serde::Serialize;
 use std::sync::{Arc, Mutex};
 
@@ -7,6 +7,18 @@ pub struct Reminder {
     pub id: i64,
     pub text: String,
     pub due_at: i64,
+    pub done: bool,
+    pub delivered: bool,
+}
+
+fn from_row(row: &rusqlite::Row) -> rusqlite::Result<Reminder> {
+    Ok(Reminder {
+        id: row.get(0)?,
+        text: row.get(1)?,
+        due_at: row.get(2)?,
+        done: row.get::<_, i64>(3)? != 0,
+        delivered: row.get::<_, i64>(4)? != 0,
+    })
 }
 
 #[derive(Clone)]
@@ -22,9 +34,21 @@ impl Db {
              CREATE TABLE IF NOT EXISTS reminders (
                  id INTEGER PRIMARY KEY AUTOINCREMENT,
                  text TEXT NOT NULL,
-                 due_at INTEGER NOT NULL
-             );
-             CREATE INDEX IF NOT EXISTS idx_reminders_due ON reminders(due_at);",
+                 due_at INTEGER NOT NULL,
+                 done INTEGER NOT NULL DEFAULT 0,
+                 delivered INTEGER NOT NULL DEFAULT 0
+             );",
+        )?;
+        let _ = conn.execute(
+            "ALTER TABLE reminders ADD COLUMN done INTEGER NOT NULL DEFAULT 0",
+            [],
+        );
+        let _ = conn.execute(
+            "ALTER TABLE reminders ADD COLUMN delivered INTEGER NOT NULL DEFAULT 0",
+            [],
+        );
+        conn.execute_batch(
+            "CREATE INDEX IF NOT EXISTS idx_reminders_pending ON reminders(delivered, due_at);",
         )?;
         Ok(Self {
             conn: Arc::new(Mutex::new(conn)),
@@ -42,7 +66,7 @@ impl Db {
 
     pub fn next_due_time(&self) -> rusqlite::Result<Option<i64>> {
         let conn = self.conn.lock().unwrap();
-        let mut stmt = conn.prepare("SELECT MIN(due_at) FROM reminders")?;
+        let mut stmt = conn.prepare("SELECT MIN(due_at) FROM reminders WHERE delivered = 0 AND done = 0")?;
         let value: Option<i64> = stmt.query_row([], |row| row.get(0))?;
         Ok(value)
     }
@@ -50,40 +74,56 @@ impl Db {
     pub fn oldest_due(&self, now: i64) -> rusqlite::Result<Option<Reminder>> {
         let conn = self.conn.lock().unwrap();
         let mut stmt = conn.prepare(
-            "SELECT id, text, due_at FROM reminders
-             WHERE due_at <= ?1
+            "SELECT id, text, due_at, done, delivered FROM reminders
+             WHERE delivered = 0 AND done = 0 AND due_at <= ?1
              ORDER BY due_at ASC, id ASC
              LIMIT 1",
         )?;
-        let mut rows = stmt.query(params![now])?;
-        if let Some(row) = rows.next()? {
-            Ok(Some(Reminder {
-                id: row.get(0)?,
-                text: row.get(1)?,
-                due_at: row.get(2)?,
-            }))
-        } else {
-            Ok(None)
-        }
+        stmt.query_row(params![now], from_row).optional()
     }
 
     pub fn list(&self) -> rusqlite::Result<Vec<Reminder>> {
         let conn = self.conn.lock().unwrap();
-        let mut stmt =
-            conn.prepare("SELECT id, text, due_at FROM reminders ORDER BY due_at ASC, id ASC")?;
-        let rows = stmt.query_map([], |row| {
-            Ok(Reminder {
-                id: row.get(0)?,
-                text: row.get(1)?,
-                due_at: row.get(2)?,
-            })
-        })?;
+        let mut stmt = conn.prepare(
+            "SELECT id, text, due_at, done, delivered FROM reminders ORDER BY due_at ASC, id ASC",
+        )?;
+        let rows = stmt.query_map([], from_row)?;
         rows.collect()
+    }
+
+    pub fn mark_delivered(&self, id: i64) -> rusqlite::Result<()> {
+        let conn = self.conn.lock().unwrap();
+        conn.execute(
+            "UPDATE reminders SET delivered = 1 WHERE id = ?1",
+            params![id],
+        )?;
+        Ok(())
+    }
+
+    pub fn set_done(&self, id: i64, done: bool, now: i64) -> rusqlite::Result<()> {
+        let conn = self.conn.lock().unwrap();
+        conn.execute(
+            "UPDATE reminders
+             SET done = ?1,
+                 delivered = CASE WHEN ?1 = 0 AND due_at <= ?3 THEN 1 ELSE delivered END
+             WHERE id = ?2",
+            params![done as i64, id, now],
+        )?;
+        Ok(())
     }
 
     pub fn delete(&self, id: i64) -> rusqlite::Result<()> {
         let conn = self.conn.lock().unwrap();
         conn.execute("DELETE FROM reminders WHERE id = ?1", params![id])?;
+        Ok(())
+    }
+
+    pub fn delete_range(&self, start: i64, end: i64) -> rusqlite::Result<()> {
+        let conn = self.conn.lock().unwrap();
+        conn.execute(
+            "DELETE FROM reminders WHERE due_at >= ?1 AND due_at < ?2",
+            params![start, end],
+        )?;
         Ok(())
     }
 
@@ -96,7 +136,7 @@ impl Db {
     pub fn update(&self, id: i64, text: &str, due_at: i64) -> rusqlite::Result<()> {
         let conn = self.conn.lock().unwrap();
         conn.execute(
-            "UPDATE reminders SET text = ?1, due_at = ?2 WHERE id = ?3",
+            "UPDATE reminders SET text = ?1, due_at = ?2, done = 0, delivered = 0 WHERE id = ?3",
             params![text, due_at, id],
         )?;
         Ok(())

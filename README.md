@@ -54,7 +54,23 @@ Things you can say:
 - Remind me on 30 November at 11 am to call the bank
 - Remind me on Friday at 6 pm to pay the bill
 
-If your computer was off when a reminder was due, QuickRemind tells you about it the next time you open the computer. It plays them one at a time, never all at once.
+## Your reminders list
+
+Reminders are grouped by date. Each date has its own heading at the top, and every reminder for that day sits right under it, in time order. Today is highlighted in green, and the newest dates are at the top.
+
+Reminders do not disappear after they are spoken. They stay in the list so you can see what you had for the day.
+
+Each reminder has:
+
+- **A round check button** on the left. Click it when you have done the thing and the reminder gets a line through it. If the time has not come yet, it will not speak at all. Click it again to undo and it becomes active again, as long as its time is still ahead.
+- **An edit icon** to change the text, date or time. Moving it to a new time makes it active again.
+- **A delete icon** to remove just that one reminder.
+
+Each date also has a **Clear** button next to its heading. It deletes every reminder on that date in one go. **Clear All** at the top of the list deletes everything.
+
+For example, say you set "call the bank" for 11 am and "pay the bill" for 6 pm on the same day. Both sit under that date. At 11 am it speaks the first one, you call the bank, and you click the circle so it gets crossed out. The bill stays open until you do it. At the end of the week you press Clear on that date and the whole day is gone.
+
+If your computer was off when a reminder was due, QuickRemind tells you about it the next time you open the computer. It plays them one at a time, never all at once, and they stay in your list afterwards.
 
 ## Linux: shortcut not working?
 

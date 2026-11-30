@@ -25,9 +25,7 @@ where
 
         if let Ok(Some(reminder)) = db.oldest_due(now) {
             let missed = now - reminder.due_at > LATE_AFTER_MS;
-            let id = reminder.id;
             deliver(reminder, missed).await;
-            let _ = db.delete(id);
             tokio::time::sleep(GAP_BETWEEN_REMINDERS).await;
             continue;
         }
@@ -35,7 +33,6 @@ where
         let wait_ms = match db.next_due_time() {
             Ok(Some(due)) => {
                 let fresh_now = now_ms();
-                // saturating_sub prevents wrap-around if fresh_now > due
                 (due.saturating_sub(fresh_now).max(0) as u64).min(MAX_SLEEP_MS)
             }
             _ => MAX_SLEEP_MS,

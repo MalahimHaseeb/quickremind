@@ -54,21 +54,34 @@ button:focus-visible { outline: 2px solid #1B7A43; outline-offset: 2px; }
 .upcoming { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .upcoming-header { display: flex; align-items: center; justify-content: space-between; margin: 0 4px 8px; }
 h2 { margin: 0; font-size: 13px; font-weight: 600; color: #44594D; }
-.btn-clear-all { background: transparent; border: 1px solid #C9D9CE; border-radius: 8px; color: #B42318; font: inherit; font-size: 12px; font-weight: 600; padding: 2px 10px; height: 24px; cursor: pointer; }
-.btn-clear-all:hover { background: #FBE9E7; border-color: #B42318; }
-.btn-clear-all:focus-visible { outline: 2px solid #B42318; outline-offset: 2px; }
-.group { list-style: none; margin: 0; padding: 0; overflow-y: auto; background: #FFFFFF; border: 1px solid #DDE8E0; border-radius: 14px; }
-.row { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 10px 12px 10px 14px; }
+.btn-clear-all, .btn-clear-day { background: transparent; border: 1px solid #C9D9CE; border-radius: 8px; color: #B42318; font: inherit; font-size: 12px; font-weight: 600; padding: 2px 10px; height: 24px; cursor: pointer; }
+.btn-clear-all:hover, .btn-clear-day:hover { background: #FBE9E7; border-color: #B42318; }
+.btn-clear-all:focus-visible, .btn-clear-day:focus-visible { outline: 2px solid #B42318; outline-offset: 2px; }
+
+.days { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 14px; }
+.day { flex: none; display: flex; flex-direction: column; gap: 6px; }
+.day-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 4px; }
+.day-title { font-size: 13px; font-weight: 600; color: #44594D; }
+.day-title.today { color: #1B7A43; }
+.group { list-style: none; margin: 0; padding: 0; overflow: hidden; background: #FFFFFF; border: 1px solid #DDE8E0; border-radius: 14px; }
+.row { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 10px 12px 10px 10px; }
 .row + .row { border-top: 1px solid #E3ECE5; }
-.rowicon { flex: none; width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; background: #E3F3E8; color: #1B7A43; }
+.check { flex: none; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 50%; background: transparent; display: grid; place-items: center; cursor: pointer; }
+.checkcircle { width: 22px; height: 22px; border-radius: 50%; border: 2px solid #8FB09B; display: grid; place-items: center; color: #FFFFFF; transition: background 0.15s ease, border-color 0.15s ease; }
+.checkcircle svg { width: 12px; height: 12px; opacity: 0; }
+.check:hover .checkcircle { border-color: #1B7A43; }
+.row.done .checkcircle { background: #1B7A43; border-color: #1B7A43; }
+.row.done .checkcircle svg { opacity: 1; }
 .rowbody { flex: 1; min-width: 0; }
 .rowtitle { font-size: 14px; font-weight: 500; overflow-wrap: anywhere; }
 .rowwhen { font-size: 13px; color: #44594D; font-variant-numeric: tabular-nums; }
+.row.done .rowtitle { text-decoration: line-through; text-decoration-thickness: 1.5px; color: #7A8F82; }
+.row.done .rowwhen { color: #8A9E92; }
 .rowactions { flex: none; display: flex; align-items: center; gap: 4px; }
 .editbtn, .del { flex: none; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 8px; display: grid; place-items: center; background: transparent; color: #5B6F63; cursor: pointer; }
 .editbtn:hover { background: #E3F3E8; color: #1B7A43; }
 .del:hover { background: #FBE9E7; color: #B42318; }
-.rowedit { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.rowedit { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; padding-left: 2px; }
 .rowedit-input { width: 100%; font: inherit; font-size: 14px; padding: 7px 10px; border-radius: 8px; border: 1px solid #BFE0C9; color: #112019; background: #F3F8F4; }
 .rowedit-input:focus { outline: 2px solid #1B7A43; outline-offset: 1px; }
 .rowedit-when { display: flex; gap: 8px; flex-wrap: wrap; }
@@ -89,6 +102,7 @@ kbd { font: inherit; font-size: 12px; padding: 1px 6px; color: #112019; backgrou
   .orb { transition: none; }
   .orb.listening .ring { animation: none; opacity: 0.5; transform: scale(1.35); }
   .fill { transition: none; }
+  .checkcircle { transition: none; }
 }
 
 @media (prefers-contrast: more) {
@@ -102,7 +116,8 @@ kbd { font: inherit; font-size: 12px; padding: 1px 6px; color: #112019; backgrou
   #text { background: #0E1913; color: #E9F4EC; }
   #text::placeholder { color: #93AA9B; }
   #text:focus, button:focus-visible { outline-color: #4BD98A; }
-  #status, h2, .model, .rowwhen, .rowedit-hint, .empty, .hints { color: #A3B9AA; }
+  #status, h2, .model, .rowwhen, .rowedit-hint, .empty, .hints, .day-title { color: #A3B9AA; }
+  .day-title.today { color: #4BD98A; }
   #status.error, .rowedit-hint.error { color: #FF8A80; }
   .orb { color: #06210F; background: radial-gradient(circle at 30% 25%, #5FE39B 0%, #3CC47C 100%); box-shadow: 0 6px 16px rgba(75, 217, 138, 0.25), inset 0 1px 0 rgba(255, 255, 255, 0.35); }
   .ring { border-color: #4BD98A; }
@@ -115,7 +130,11 @@ kbd { font: inherit; font-size: 12px; padding: 1px 6px; color: #112019; backgrou
   .fill { background: #4BD98A; }
   .track { background: #223629; }
   .row + .row { border-top-color: #223629; }
-  .rowicon { background: #1C3A2A; color: #4BD98A; }
+  .checkcircle { border-color: #5E7A69; color: #06210F; }
+  .check:hover .checkcircle { border-color: #4BD98A; }
+  .row.done .checkcircle { background: #4BD98A; border-color: #4BD98A; }
+  .row.done .rowtitle { color: #7F9686; }
+  .row.done .rowwhen { color: #6F8678; }
   .rowedit-input { background: #0E1913; color: #E9F4EC; border-color: #2C5A40; }
   .rowedit-input:focus { outline-color: #4BD98A; }
   .rowedit-when-label { color: #A3B9AA; }
@@ -125,8 +144,8 @@ kbd { font: inherit; font-size: 12px; padding: 1px 6px; color: #112019; backgrou
   .editbtn:hover { background: #1C3A2A; color: #4BD98A; }
   .del:hover { background: #3A1F1C; color: #FF8A80; }
   kbd { color: #E9F4EC; background: #1C2E23; border-color: #2E4A38; }
-  .btn-clear-all { border-color: #3A2420; color: #FF8A80; }
-  .btn-clear-all:hover { background: #3A1F1C; border-color: #FF8A80; }
+  .btn-clear-all, .btn-clear-day { border-color: #3A2420; color: #FF8A80; }
+  .btn-clear-all:hover, .btn-clear-day:hover { background: #3A1F1C; border-color: #FF8A80; }
 }
 
 @media (prefers-contrast: more) and (prefers-color-scheme: dark) {
@@ -175,12 +194,12 @@ kbd { font: inherit; font-size: 12px; padding: 1px 6px; color: #112019; backgrou
     </div>
   </section>
 
-  <section class="upcoming" aria-label="Upcoming reminders">
+  <section class="upcoming" aria-label="Reminders">
     <div class="upcoming-header">
-      <h2>Upcoming</h2>
+      <h2>Reminders</h2>
       <button id="clearAll" class="btn-clear-all" type="button" title="Delete all reminders">Clear All</button>
     </div>
-    <ul id="list" class="group"></ul>
+    <div id="list" class="days"></div>
   </section>
 
   <footer class="hints">

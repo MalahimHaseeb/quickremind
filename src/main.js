@@ -17,9 +17,10 @@ const track = document.getElementById("track");
 const fill = document.getElementById("fill");
 
 const TAIL_DELAY = 350;
+const EDIT_HINT = "Edit the reminder text, date, and/or time above";
 
-const CLOCK_ICON =
-  '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>';
+const CHECK_ICON =
+  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
 const EDIT_ICON =
   '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>';
 const TRASH_ICON =
@@ -27,7 +28,7 @@ const TRASH_ICON =
 
 let state = "idle";
 let pending = null;
-let pendingRaw = "";   // the original text the user typed/spoke, before parsing
+let pendingRaw = "";
 let timer = null;
 let modelReady = false;
 let modelHideTimer = null;
@@ -35,6 +36,47 @@ let editingId = null;
 
 function wait(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function pad(n) {
+  return String(n).padStart(2, "0");
+}
+
+function dayKey(ms) {
+  const d = new Date(ms);
+  return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate());
+}
+
+function dayStart(ms) {
+  const d = new Date(ms);
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+}
+
+function dayEnd(ms) {
+  const d = new Date(ms);
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1).getTime();
+}
+
+function dayDiff(ms) {
+  return Math.round((dayStart(ms) - dayStart(Date.now())) / 86400000);
+}
+
+function dayLabel(ms) {
+  const full = new Date(ms).toLocaleDateString([], {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  });
+  const diff = dayDiff(ms);
+  if (diff === 0) return "Today, " + full;
+  if (diff === 1) return "Tomorrow, " + full;
+  if (diff === -1) return "Yesterday, " + full;
+  return full;
+}
+
+function timeLabel(ms) {
+  return new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 }
 
 function setStatus(message, isError) {
@@ -93,6 +135,309 @@ async function checkModel() {
   return modelReady;
 }
 
+function buildEditForm(item) {
+  const form = document.createElement("div");
+  form.className = "rowedit";
+
+  const editInput = document.createElement("input");
+  editInput.className = "rowedit-input";
+  editInput.type = "text";
+  editInput.value = item.text;
+  editInput.setAttribute("aria-label", "Edit reminder text");
+
+  const d = new Date(item.due_at);
+
+  const whenRow = document.createElement("div");
+  whenRow.className = "rowedit-when";
+
+  const dateLabel = document.createElement("label");
+  dateLabel.className = "rowedit-when-label";
+  dateLabel.textContent = "Date";
+
+  const dateInput = document.createElement("input");
+  dateInput.className = "rowedit-date";
+  dateInput.type = "date";
+  dateInput.value = d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate());
+  const nowD = new Date();
+  dateInput.min = nowD.getFullYear() + "-" + pad(nowD.getMonth() + 1) + "-" + pad(nowD.getDate());
+  dateInput.setAttribute("aria-label", "Edit date");
+
+  const timeLabelEl = document.createElement("label");
+  timeLabelEl.className = "rowedit-when-label";
+  timeLabelEl.textContent = "Time";
+
+  const timePicker = document.createElement("input");
+  timePicker.className = "rowedit-timepicker";
+  timePicker.type = "time";
+  timePicker.value = pad(d.getHours()) + ":" + pad(d.getMinutes());
+  timePicker.setAttribute("aria-label", "Edit time");
+
+  const dateCol = document.createElement("div");
+  dateCol.className = "rowedit-when-col";
+  dateCol.appendChild(dateLabel);
+  dateCol.appendChild(dateInput);
+
+  const timeCol = document.createElement("div");
+  timeCol.className = "rowedit-when-col";
+  timeCol.appendChild(timeLabelEl);
+  timeCol.appendChild(timePicker);
+
+  whenRow.appendChild(dateCol);
+  whenRow.appendChild(timeCol);
+
+  const footer = document.createElement("div");
+  footer.className = "rowedit-footer";
+
+  const hint = document.createElement("span");
+  hint.className = "rowedit-hint";
+  hint.textContent = EDIT_HINT;
+
+  const actions = document.createElement("div");
+  actions.className = "rowedit-actions";
+
+  const cancelEdit = document.createElement("button");
+  cancelEdit.className = "btn plain sm";
+  cancelEdit.type = "button";
+  cancelEdit.textContent = "Cancel";
+  cancelEdit.addEventListener("click", async () => {
+    editingId = null;
+    await refreshList();
+    input.focus();
+  });
+
+  const saveEdit = document.createElement("button");
+  saveEdit.className = "btn prominent sm";
+  saveEdit.type = "button";
+  saveEdit.textContent = "Save";
+
+  const showHintError = (msg, focusEl) => {
+    hint.textContent = msg;
+    hint.classList.add("error");
+    if (focusEl) focusEl.focus();
+  };
+
+  const commitEdit = async () => {
+    const newText = editInput.value.trim();
+    if (!newText) {
+      showHintError("Reminder text cannot be empty", editInput);
+      return;
+    }
+
+    const dateVal = dateInput.value;
+    const timeVal = timePicker.value;
+    if (!dateVal) {
+      showHintError("Please pick a date", dateInput);
+      return;
+    }
+    if (!timeVal) {
+      showHintError("Please pick a time", timePicker);
+      return;
+    }
+
+    const picked = new Date(dateVal + "T" + timeVal).getTime();
+    if (isNaN(picked)) {
+      showHintError("Invalid date or time. Please re-select", dateInput);
+      return;
+    }
+
+    if (picked <= Date.now()) {
+      showHintError("That date and time is in the past. Pick a future time", timePicker);
+      return;
+    }
+
+    saveEdit.disabled = true;
+    cancelEdit.disabled = true;
+    try {
+      await invoke("update_reminder", {
+        id: item.id,
+        text: newText,
+        fallbackDueAt: picked,
+      });
+      editingId = null;
+      setStatus("Reminder updated", false);
+      await refreshList();
+      input.focus();
+    } catch (e) {
+      showHintError(String(e), editInput);
+      saveEdit.disabled = false;
+      cancelEdit.disabled = false;
+    }
+  };
+
+  saveEdit.addEventListener("click", commitEdit);
+
+  const editKeydown = (event) => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      event.stopPropagation();
+      commitEdit();
+    } else if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      editingId = null;
+      refreshList();
+      input.focus();
+    }
+  };
+  editInput.addEventListener("keydown", editKeydown);
+  dateInput.addEventListener("keydown", editKeydown);
+  timePicker.addEventListener("keydown", editKeydown);
+
+  const clearHint = () => {
+    hint.classList.remove("error");
+    hint.textContent = EDIT_HINT;
+  };
+  editInput.addEventListener("input", clearHint);
+  dateInput.addEventListener("change", clearHint);
+  timePicker.addEventListener("change", clearHint);
+
+  actions.appendChild(cancelEdit);
+  actions.appendChild(saveEdit);
+  footer.appendChild(hint);
+  footer.appendChild(actions);
+  form.appendChild(editInput);
+  form.appendChild(whenRow);
+  form.appendChild(footer);
+
+  return { form, focusEl: editInput };
+}
+
+function buildRow(item) {
+  const row = document.createElement("li");
+  row.className = "row" + (item.done ? " done" : "");
+
+  if (editingId === item.id) {
+    const { form, focusEl } = buildEditForm(item);
+    row.appendChild(form);
+    return { row, focusEl };
+  }
+
+  const check = document.createElement("button");
+  check.className = "check";
+  check.type = "button";
+  check.setAttribute("role", "checkbox");
+  check.setAttribute("aria-checked", item.done ? "true" : "false");
+  check.setAttribute(
+    "aria-label",
+    (item.done ? "Mark as not done: " : "Mark as done: ") + item.text
+  );
+  check.innerHTML = '<span class="checkcircle">' + CHECK_ICON + "</span>";
+  check.addEventListener("click", async () => {
+    check.disabled = true;
+    try {
+      await invoke("toggle_done", { id: item.id, done: !item.done });
+      await refreshList();
+    } catch (e) {
+      check.disabled = false;
+      setStatus("Could not update: " + String(e), true);
+    }
+  });
+
+  const body = document.createElement("div");
+  body.className = "rowbody";
+  const title = document.createElement("div");
+  title.className = "rowtitle";
+  title.textContent = item.text;
+  const when = document.createElement("div");
+  when.className = "rowwhen";
+  when.textContent = timeLabel(item.due_at);
+  body.appendChild(title);
+  body.appendChild(when);
+
+  const actions = document.createElement("div");
+  actions.className = "rowactions";
+
+  const edit = document.createElement("button");
+  edit.className = "editbtn";
+  edit.type = "button";
+  edit.setAttribute("aria-label", "Edit reminder " + item.text);
+  edit.innerHTML = EDIT_ICON;
+  edit.addEventListener("click", async () => {
+    editingId = item.id;
+    await refreshList();
+  });
+
+  const remove = document.createElement("button");
+  remove.className = "del";
+  remove.type = "button";
+  remove.setAttribute("aria-label", "Delete reminder " + item.text);
+  remove.innerHTML = TRASH_ICON;
+  remove.addEventListener("click", async () => {
+    remove.disabled = true;
+    try {
+      await invoke("delete_reminder", { id: item.id });
+      await refreshList();
+    } catch (e) {
+      remove.disabled = false;
+      setStatus("Could not delete: " + String(e), true);
+    }
+  });
+
+  actions.appendChild(edit);
+  actions.appendChild(remove);
+  row.appendChild(check);
+  row.appendChild(body);
+  row.appendChild(actions);
+
+  return { row, focusEl: null };
+}
+
+function buildDay(dayItems) {
+  const first = dayItems[0].due_at;
+  const label = dayLabel(first);
+
+  const section = document.createElement("section");
+  section.className = "day";
+
+  const header = document.createElement("div");
+  header.className = "day-header";
+
+  const title = document.createElement("span");
+  title.className = "day-title" + (dayDiff(first) === 0 ? " today" : "");
+  title.textContent = label;
+
+  const clear = document.createElement("button");
+  clear.className = "btn-clear-day";
+  clear.type = "button";
+  clear.textContent = "Clear";
+  clear.title = "Delete all reminders on this date";
+  clear.setAttribute("aria-label", "Clear all reminders on " + label);
+  clear.addEventListener("click", async () => {
+    const confirmed = window.confirm("Delete all reminders on this date? This cannot be undone.");
+    if (!confirmed) return;
+    clear.disabled = true;
+    try {
+      await invoke("clear_day", { start: dayStart(first), end: dayEnd(first) });
+      if (dayItems.some((i) => i.id === editingId)) {
+        editingId = null;
+      }
+      setStatus("Cleared " + label, false);
+      await refreshList();
+      input.focus();
+    } catch (e) {
+      clear.disabled = false;
+      setStatus("Could not clear: " + String(e), true);
+    }
+  });
+
+  header.appendChild(title);
+  header.appendChild(clear);
+
+  const ul = document.createElement("ul");
+  ul.className = "group";
+
+  let focusEl = null;
+  for (const item of dayItems) {
+    const built = buildRow(item);
+    if (built.focusEl) focusEl = built.focusEl;
+    ul.appendChild(built.row);
+  }
+
+  section.appendChild(header);
+  section.appendChild(ul);
+  return { section, focusEl };
+}
+
 async function refreshList() {
   let items = [];
   try {
@@ -100,254 +445,41 @@ async function refreshList() {
   } catch (e) {
     items = [];
   }
+
+  const scrollTop = listEl.scrollTop;
   listEl.textContent = "";
 
   if (items.length === 0) {
     editingId = null;
+    const ul = document.createElement("ul");
+    ul.className = "group";
     const empty = document.createElement("li");
     empty.className = "empty";
-    empty.textContent = "Nothing waiting. Press the green button and say what to remember.";
-    listEl.appendChild(empty);
+    empty.textContent = "Nothing here yet. Press the green button and say what to remember.";
+    ul.appendChild(empty);
+    listEl.appendChild(ul);
     return;
   }
 
-  let focusInput = null;
+  const groups = new Map();
   for (const item of items) {
-    const row = document.createElement("li");
-    row.className = "row";
-
-    const icon = document.createElement("span");
-    icon.className = "rowicon";
-    icon.innerHTML = CLOCK_ICON;
-    row.appendChild(icon);
-
-    if (editingId === item.id) {
-      const form = document.createElement("div");
-      form.className = "rowedit";
-
-      // Text input — pre-filled with current reminder text
-      const editInput = document.createElement("input");
-      editInput.className = "rowedit-input";
-      editInput.type = "text";
-      editInput.value = item.text;
-      editInput.setAttribute("aria-label", "Edit reminder text");
-
-      // Date + Time row — two explicit inputs so both date AND time are always editable
-      const d = new Date(item.due_at);
-      const pad = (n) => String(n).padStart(2, "0");
-
-      const whenRow = document.createElement("div");
-      whenRow.className = "rowedit-when";
-
-      // Label: Date
-      const dateLabel = document.createElement("label");
-      dateLabel.className = "rowedit-when-label";
-      dateLabel.textContent = "Date";
-
-      const dateInput = document.createElement("input");
-      dateInput.className = "rowedit-date";
-      dateInput.type = "date";
-      dateInput.value = d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate());
-      // Minimum selectable date is today
-      const nowD = new Date();
-      dateInput.min = nowD.getFullYear() + "-" + pad(nowD.getMonth() + 1) + "-" + pad(nowD.getDate());
-      dateInput.setAttribute("aria-label", "Edit date");
-
-      // Label: Time
-      const timeLabel = document.createElement("label");
-      timeLabel.className = "rowedit-when-label";
-      timeLabel.textContent = "Time";
-
-      const timePicker = document.createElement("input");
-      timePicker.className = "rowedit-timepicker";
-      timePicker.type = "time";
-      timePicker.value = pad(d.getHours()) + ":" + pad(d.getMinutes());
-      timePicker.setAttribute("aria-label", "Edit time");
-
-      const dateCol = document.createElement("div");
-      dateCol.className = "rowedit-when-col";
-      dateCol.appendChild(dateLabel);
-      dateCol.appendChild(dateInput);
-
-      const timeCol = document.createElement("div");
-      timeCol.className = "rowedit-when-col";
-      timeCol.appendChild(timeLabel);
-      timeCol.appendChild(timePicker);
-
-      whenRow.appendChild(dateCol);
-      whenRow.appendChild(timeCol);
-
-      const footer = document.createElement("div");
-      footer.className = "rowedit-footer";
-
-      const hint = document.createElement("span");
-      hint.className = "rowedit-hint";
-      hint.textContent = "Edit the reminder text, date, and/or time above";
-
-      const actions = document.createElement("div");
-      actions.className = "rowedit-actions";
-
-      const cancelEdit = document.createElement("button");
-      cancelEdit.className = "btn plain sm";
-      cancelEdit.type = "button";
-      cancelEdit.textContent = "Cancel";
-      cancelEdit.addEventListener("click", async () => {
-        editingId = null;
-        await refreshList();
-        input.focus();
-      });
-
-      const saveEdit = document.createElement("button");
-      saveEdit.className = "btn prominent sm";
-      saveEdit.type = "button";
-      saveEdit.textContent = "Save";
-
-      const showHintError = (msg, focusEl) => {
-        hint.textContent = msg;
-        hint.classList.add("error");
-        if (focusEl) focusEl.focus();
-      };
-
-      const commitEdit = async () => {
-        // Validate text
-        const newText = editInput.value.trim();
-        if (!newText) {
-          showHintError("Reminder text cannot be empty", editInput);
-          return;
-        }
-
-        // Validate date and time — both must be set
-        const dateVal = dateInput.value;
-        const timeVal = timePicker.value;
-        if (!dateVal) {
-          showHintError("Please pick a date", dateInput);
-          return;
-        }
-        if (!timeVal) {
-          showHintError("Please pick a time", timePicker);
-          return;
-        }
-
-        // Parse combined datetime in local timezone
-        const picked = new Date(dateVal + "T" + timeVal).getTime();
-        if (isNaN(picked)) {
-          showHintError("Invalid date or time — please re-select", dateInput);
-          return;
-        }
-
-        // Must be strictly in the future (not just equal to now)
-        if (picked <= Date.now()) {
-          showHintError("That date and time is in the past — pick a future time", timePicker);
-          return;
-        }
-
-        saveEdit.disabled = true;
-        cancelEdit.disabled = true;
-        try {
-          await invoke("update_reminder", {
-            id: item.id,
-            text: newText,
-            fallbackDueAt: picked,
-          });
-          editingId = null;
-          setStatus("Reminder updated", false);
-          await refreshList();
-          input.focus();
-        } catch (e) {
-          showHintError(String(e), editInput);
-          saveEdit.disabled = false;
-          cancelEdit.disabled = false;
-        }
-      };
-
-      saveEdit.addEventListener("click", commitEdit);
-
-      // Shared keydown handler for all edit fields
-      const editKeydown = (event) => {
-        if (event.key === "Enter") {
-          event.preventDefault();
-          event.stopPropagation();
-          commitEdit();
-        } else if (event.key === "Escape") {
-          event.preventDefault();
-          event.stopPropagation();
-          editingId = null;
-          refreshList();
-          input.focus();
-        }
-      };
-      editInput.addEventListener("keydown", editKeydown);
-      dateInput.addEventListener("keydown", editKeydown);
-      timePicker.addEventListener("keydown", editKeydown);
-
-      // Clear the error hint whenever the user changes any field
-      const clearHint = () => {
-        hint.classList.remove("error");
-        hint.textContent = "Edit the reminder text, date, and/or time above";
-      };
-      editInput.addEventListener("input", clearHint);
-      dateInput.addEventListener("change", clearHint);
-      timePicker.addEventListener("change", clearHint);
-
-      actions.appendChild(cancelEdit);
-      actions.appendChild(saveEdit);
-      footer.appendChild(hint);
-      footer.appendChild(actions);
-      form.appendChild(editInput);
-      form.appendChild(whenRow);
-      form.appendChild(footer);
-      row.appendChild(form);
-      focusInput = editInput;
-
-    } else {
-      const body = document.createElement("div");
-      body.className = "rowbody";
-      const title = document.createElement("div");
-      title.className = "rowtitle";
-      title.textContent = item.text;
-      const when = document.createElement("div");
-      when.className = "rowwhen";
-      when.textContent = item.when;
-      body.appendChild(title);
-      body.appendChild(when);
-
-      const actions = document.createElement("div");
-      actions.className = "rowactions";
-
-      const edit = document.createElement("button");
-      edit.className = "editbtn";
-      edit.type = "button";
-      edit.setAttribute("aria-label", "Edit reminder " + item.text);
-      edit.innerHTML = EDIT_ICON;
-      edit.addEventListener("click", async () => {
-        editingId = item.id;
-        await refreshList();
-      });
-
-      const remove = document.createElement("button");
-      remove.className = "del";
-      remove.type = "button";
-      remove.setAttribute("aria-label", "Delete reminder " + item.text);
-      remove.innerHTML = TRASH_ICON;
-      remove.addEventListener("click", async () => {
-        remove.disabled = true;
-        try {
-          await invoke("delete_reminder", { id: item.id });
-          await refreshList();
-        } catch (e) {
-          remove.disabled = false;
-          setStatus("Could not delete: " + String(e), true);
-        }
-      });
-
-      actions.appendChild(edit);
-      actions.appendChild(remove);
-      row.appendChild(body);
-      row.appendChild(actions);
+    const key = dayKey(item.due_at);
+    if (!groups.has(key)) {
+      groups.set(key, []);
     }
-
-    listEl.appendChild(row);
+    groups.get(key).push(item);
   }
+
+  const keys = Array.from(groups.keys()).sort().reverse();
+
+  let focusInput = null;
+  for (const key of keys) {
+    const built = buildDay(groups.get(key));
+    if (built.focusEl) focusInput = built.focusEl;
+    listEl.appendChild(built.section);
+  }
+
+  listEl.scrollTop = scrollTop;
 
   if (focusInput) {
     focusInput.focus();
@@ -371,7 +503,7 @@ async function closePopup() {
 
 async function previewText(text) {
   clearTimer();
-  pendingRaw = text;  // remember raw input so Edit can restore it
+  pendingRaw = text;
   try {
     pending = await invoke("preview_reminder", { text });
     state = "confirm";
@@ -394,7 +526,6 @@ async function confirmSave() {
   }
   const item = pending;
   state = "saving";
-  // Disable buttons to prevent double-fire during async save
   saveBtn.disabled = true;
   editBtn.disabled = true;
   try {
@@ -408,7 +539,6 @@ async function confirmSave() {
     await refreshList();
     input.focus();
   } catch (e) {
-    // Restore confirm state so user can retry or edit
     state = "confirm";
     setStatus("Could not save: " + String(e), true);
   } finally {
@@ -420,7 +550,7 @@ async function confirmSave() {
 async function startListening() {
   clearTimer();
   pending = null;
-  pendingRaw = "";   // discard any pending preview when starting fresh recording
+  pendingRaw = "";
   input.value = "";
   state = "starting";
   setMic(false);
@@ -488,7 +618,6 @@ document.addEventListener("keydown", (event) => {
     return;
   }
   if (event.key === "Enter") {
-    // Let buttons and rowedit inputs handle their own Enter
     if (event.target.closest && (
       event.target.closest("button") ||
       event.target.closest(".rowedit")
@@ -509,7 +638,6 @@ document.addEventListener("keydown", (event) => {
 input.addEventListener("input", () => {
   clearTimer();
   if (state === "confirm") {
-    // User is editing — discard the pending preview and its raw text
     state = "idle";
     pending = null;
     pendingRaw = "";
@@ -523,7 +651,6 @@ input.addEventListener("input", () => {
   }
 });
 
-// Allow horizontal touchpad scrolling inside the text input
 input.addEventListener("wheel", (event) => {
   const delta = Math.abs(event.deltaX) > Math.abs(event.deltaY)
     ? event.deltaX
@@ -549,20 +676,17 @@ saveBtn.addEventListener("click", () => {
 editBtn.addEventListener("click", () => {
   clearTimer();
   state = "idle";
-  // Restore the original text into the input so the user can edit it
   input.value = pendingRaw;
   pending = null;
   pendingRaw = "";
   hidePreview();
   setStatus("Edit your reminder text, then press Enter", false);
   input.focus();
-  // Move cursor to end of restored text
   const len = input.value.length;
   input.setSelectionRange(len, len);
 });
 
 clearAllBtn.addEventListener("click", async () => {
-  // Edge case: nothing to clear
   const items = listEl.querySelectorAll(".row");
   if (items.length === 0) {
     setStatus("No reminders to clear", false);
@@ -606,6 +730,12 @@ listen("popup-closed", () => {
   setMic(false);
   hidePreview();
   setStatus("", false);
+});
+
+listen("reminders-changed", () => {
+  if (editingId === null) {
+    refreshList();
+  }
 });
 
 listen("model-progress", (event) => {
