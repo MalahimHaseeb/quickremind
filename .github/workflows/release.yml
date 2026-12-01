@@ -26,7 +26,7 @@ jobs:
       - uses: swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
-          key: portable-voice-4
+          key: portable-voice-5
 
       # ── Cache the tauri-cli binary (saves 5-8 min per runner) ──────────────
       - name: Cache tauri-cli binary
@@ -53,16 +53,16 @@ jobs:
             libxdo-dev libssl-dev libayatana-appindicator3-dev \
             librsvg2-dev libasound2-dev cmake libclang-dev
 
-      # ── Portable build: disable -march=native ──────────────────────────────
-      #    CMAKE_PROJECT_INCLUDE makes cmake include our file at project start,
-      #    which forces GGML_NATIVE=OFF so the binary works on any CPU (not just
-      #    the GitHub Actions runner's CPU). This is the correct cmake approach.
+      # ── Portable build: disable native/AVX2/AVX/FMA/F16C instructions ──────
+      #    CMAKE_PROJECT_INCLUDE makes cmake include our file at project start.
+      #    Setting GGML_NATIVE=OFF alone still leaves INS_ENB=ON in ggml when
+      #    not cross-compiling, which enables AVX2/FMA/F16C and crashes on
+      #    older CPUs (0xc000001d / SIGILL). Force all of them OFF.
       - name: Configure portable voice engine
         shell: bash
         run: |
-          TMP_DIR="${RUNNER_TEMP//\\//}"
-          printf 'set(GGML_NATIVE OFF CACHE BOOL "portable build" FORCE)\n' > "$TMP_DIR/portable.cmake"
-          echo "CMAKE_PROJECT_INCLUDE=$TMP_DIR/portable.cmake" >> "$GITHUB_ENV"
+          WORKSPACE="${GITHUB_WORKSPACE//\\//}"
+          echo "CMAKE_PROJECT_INCLUDE=$WORKSPACE/ci/portable.cmake" >> "$GITHUB_ENV"
 
       # ── Build & release ─────────────────────────────────────────────────────
       - uses: tauri-apps/tauri-action@v0

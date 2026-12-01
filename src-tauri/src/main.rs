@@ -420,7 +420,7 @@ fn main() {
             if cfg!(debug_assertions) || !started_hidden {
                 let delayed = app.handle().clone();
                 tauri::async_runtime::spawn(async move {
-                    tokio::time::sleep(Duration::from_millis(900)).await;
+                    tokio::time::sleep(Duration::from_millis(250)).await;
                     show_popup(&delayed);
                 });
             }

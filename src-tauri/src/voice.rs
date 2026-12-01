@@ -18,7 +18,7 @@ const MODEL_URL: &str =
 const MIN_MODEL_BYTES: u64 = 10_000_000;
 const HINT: &str = "Remind me to call mom at 5:30 pm tomorrow.";
 const IDLE_UNLOAD_SECS: u64 = 180;
-const STREAM_INTERVAL_MS: u64 = 500;
+const STREAM_INTERVAL_MS: u64 = 700;
 // Voice activity detection (auto-stop on silence)
 const SILENCE_THRESHOLD: f32 = 0.015; // RMS energy below this = silence
 const MIN_SPEECH_SECS: f64 = 0.4;     // must detect speech for 400ms before silence tracking starts
@@ -33,6 +33,7 @@ static WATCHER: Once = Once::new();
 
 pub struct Recording {
     stop: Arc<AtomicBool>,
+    abort: Arc<AtomicBool>,
     handle: JoinHandle<Captured>,
     stream_handle: Option<JoinHandle<()>>,
 }
@@ -197,6 +198,7 @@ fn rms_of_tail(buf: &[f32], rate: u32, window_ms: u32) -> f32 {
 
 fn capture(
     stop: Arc<AtomicBool>,
+    abort: Arc<AtomicBool>,
     auto_stopped: Arc<AtomicBool>,
     buffer: Arc<Mutex<Vec<f32>>>,
     sample_rate_out: Arc<AtomicU32>,
@@ -289,6 +291,7 @@ fn capture(
                 if silent_secs >= TRAILING_SILENCE_SECS {
                     // Auto-stop: silence detected after confirmed speech.
                     auto_stopped.store(true, Ordering::Release);
+                    abort.store(true, Ordering::Release);
                     break;
                 }
             }
@@ -302,6 +305,7 @@ fn capture(
 
 fn spawn_stream_worker<F, G>(
     stop: Arc<AtomicBool>,
+    abort: Arc<AtomicBool>,
     auto_stopped: Arc<AtomicBool>,
     buffer: Arc<Mutex<Vec<f32>>>,
     sample_rate: Arc<AtomicU32>,
@@ -323,11 +327,11 @@ where
                 return;
             }
             for _ in 0..(STREAM_INTERVAL_MS / 50) {
-                if stop.load(Ordering::Relaxed) {
-                    return;
-                }
                 if auto_stopped.load(Ordering::Acquire) {
                     on_auto_stop();
+                    return;
+                }
+                if stop.load(Ordering::Relaxed) {
                     return;
                 }
                 thread::sleep(Duration::from_millis(50));
@@ -351,8 +355,12 @@ where
             if audio.len() < 17600 {
                 audio.resize(17600, 0.0);
             }
-            if let Ok(text) = transcribe(&model, &audio) {
-                if !text.is_empty() && text != last_text && !stop.load(Ordering::Relaxed) {
+            if let Ok(text) = transcribe(&model, &audio, Some(abort.as_ref())) {
+                if !text.is_empty()
+                    && text != last_text
+                    && !stop.load(Ordering::Relaxed)
+                    && !auto_stopped.load(Ordering::Acquire)
+                {
                     last_text = text.clone();
                     on_partial(text);
                 }
@@ -372,11 +380,13 @@ where
     warm_in_background();
 
     let stop = Arc::new(AtomicBool::new(false));
+    let abort = Arc::new(AtomicBool::new(false));
     let auto_stopped = Arc::new(AtomicBool::new(false));
     let buffer = Arc::new(Mutex::new(Vec::<f32>::new()));
     let sample_rate = Arc::new(AtomicU32::new(0));
 
     let stop_capture = stop.clone();
+    let abort_capture = abort.clone();
     let auto_capture = auto_stopped.clone();
     let buf_capture = buffer.clone();
     let rate_capture = sample_rate.clone();
@@ -385,6 +395,7 @@ where
     let handle = thread::spawn(move || {
         let result = capture(
             stop_capture,
+            abort_capture,
             auto_capture,
             buf_capture,
             rate_capture,
@@ -400,6 +411,7 @@ where
         Ok(Ok(())) => {
             let stream_handle = Some(spawn_stream_worker(
                 stop.clone(),
+                abort.clone(),
                 auto_stopped.clone(),
                 buffer,
                 sample_rate,
@@ -409,6 +421,7 @@ where
             ));
             Ok(Recording {
                 stop,
+                abort,
                 handle,
                 stream_handle,
             })
@@ -419,6 +432,7 @@ where
         }
         Err(_) => {
             stop.store(true, Ordering::Relaxed);
+            abort.store(true, Ordering::Relaxed);
             Err("Microphone did not start".to_string())
         }
     }
@@ -426,6 +440,7 @@ where
 
 pub fn cancel(rec: Recording) {
     rec.stop.store(true, Ordering::Relaxed);
+    rec.abort.store(true, Ordering::Relaxed);
     let _ = rec.handle.join();
     if let Some(sh) = rec.stream_handle {
         let _ = sh.join();
@@ -469,15 +484,29 @@ fn is_empty_or_hint(text: &str) -> bool {
     flat.is_empty() || flat == only_letters(HINT)
 }
 
-fn transcribe(model: &Path, audio: &[f32]) -> Result<String, String> {
+unsafe extern "C" fn abort_on_flag(user_data: *mut std::ffi::c_void) -> bool {
+    if user_data.is_null() {
+        return false;
+    }
+    let flag = &*(user_data as *const AtomicBool);
+    flag.load(Ordering::Relaxed)
+}
+
+fn transcribe(model: &Path, audio: &[f32], abort: Option<&AtomicBool>) -> Result<String, String> {
+    if abort.is_some_and(|f| f.load(Ordering::Relaxed)) {
+        return Err("Cancelled".to_string());
+    }
     let seconds = audio.len() as f32 / TARGET_RATE as f32;
     let audio_ctx = ((seconds * 50.0) as i32 + 250).clamp(500, 1500);
     let threads = thread::available_parallelism()
-        .map(|n| n.get() as i32)
+        .map(|n| n.get().saturating_sub(1).max(1) as i32)
         .unwrap_or(2)
-        .clamp(1, 6);
+        .clamp(1, 4);
 
     let raw = with_context(model, |ctx| {
+        if abort.is_some_and(|f| f.load(Ordering::Relaxed)) {
+            return Err("Cancelled".to_string());
+        }
         let mut state = ctx.create_state().map_err(|e| e.to_string())?;
 
         let mut params = FullParams::new(SamplingStrategy::Greedy { best_of: 1 });
@@ -496,6 +525,15 @@ fn transcribe(model: &Path, audio: &[f32]) -> Result<String, String> {
         params.set_print_realtime(false);
         params.set_print_special(false);
         params.set_print_timestamps(false);
+        if let Some(flag) = abort {
+            // SAFETY: `flag` outlives `state.full(...)` and `abort_on_flag` only performs an atomic read.
+            unsafe {
+                params.set_abort_callback(Some(abort_on_flag));
+                params.set_abort_callback_user_data(
+                    flag as *const AtomicBool as *mut std::ffi::c_void,
+                );
+            }
+        }
 
         state.full(params, audio).map_err(|e| e.to_string())?;
 
@@ -518,6 +556,7 @@ fn transcribe(model: &Path, audio: &[f32]) -> Result<String, String> {
 
 pub fn finish(rec: Recording, model: &Path) -> Result<String, String> {
     rec.stop.store(true, Ordering::Relaxed);
+    rec.abort.store(true, Ordering::Relaxed);
     // Wait for the streaming worker to stop before we touch the model context.
     if let Some(sh) = rec.stream_handle {
         let _ = sh.join();
@@ -538,5 +577,45 @@ pub fn finish(rec: Recording, model: &Path) -> Result<String, String> {
     if audio.len() < 17600 {
         audio.resize(17600, 0.0);
     }
-    transcribe(model, &audio)
+    transcribe(model, &audio, None)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn clean_transcript_strips_tags_and_whitespace() {
+        assert_eq!(clean_transcript("  [BLANK_AUDIO]  call  mom (sigh) ♪ "), "call mom");
+        assert!(is_empty_or_hint(HINT));
+        assert!(!is_empty_or_hint("Call mom at 6 pm"));
+    }
+
+    #[test]
+    fn resample_preserves_duration() {
+        let input = vec![0.25f32; 48000];
+        let out = resample(&input, 48000, TARGET_RATE);
+        assert_eq!(out.len(), 16000);
+    }
+
+    #[test]
+    fn whisper_portable_smoke_if_model_present() {
+        let Some(appdata) = std::env::var_os("APPDATA") else {
+            return;
+        };
+        let model = PathBuf::from(appdata)
+            .join("dev.malahim.quickremind")
+            .join(MODEL_FILE);
+        if !model.exists() {
+            return;
+        }
+        let silence = vec![0.0f32; 17600];
+        let res = transcribe(&model, &silence, None);
+        assert!(res.is_ok(), "whisper transcribe failed: {:?}", res);
+
+        // Verify abort callback stops inference cleanly without crashing.
+        let abort = AtomicBool::new(true);
+        let aborted = transcribe(&model, &silence, Some(&abort));
+        assert!(aborted.is_err());
+    }
 }

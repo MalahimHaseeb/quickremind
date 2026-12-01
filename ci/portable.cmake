@@ -1,0 +1,6 @@
+set(GGML_NATIVE OFF CACHE BOOL "portable build" FORCE)
+set(GGML_AVX OFF CACHE BOOL "portable build" FORCE)
+set(GGML_AVX2 OFF CACHE BOOL "portable build" FORCE)
+set(GGML_AVX512 OFF CACHE BOOL "portable build" FORCE)
+set(GGML_FMA OFF CACHE BOOL "portable build" FORCE)
+set(GGML_F16C OFF CACHE BOOL "portable build" FORCE)
