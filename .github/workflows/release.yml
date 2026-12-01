@@ -19,16 +19,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # ── Rust toolchain ──────────────────────────────────────────────────────
       - uses: dtolnay/rust-toolchain@stable
 
-      # ── Rust dependency cache ───────────────────────────────────────────────
       - uses: swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
           key: portable-voice-5
 
-      # ── Cache the tauri-cli binary (saves 5-8 min per runner) ──────────────
       - name: Cache tauri-cli binary
         id: cache-tauri-cli
         uses: actions/cache@v4
@@ -43,14 +40,13 @@ jobs:
         if: steps.cache-tauri-cli.outputs.cache-hit != 'true'
         run: cargo install tauri-cli --version "^2" --locked
 
-      # ── Linux system packages (Linux only) ──────────────────────────────────
-      #    libfuse2 + xdg-utils help linuxdeploy (AppImage) run on the runner.
-      #    GStreamer packages are needed if bundleMediaFramework is enabled.
       - name: Install Linux packages
         if: matrix.os == 'ubuntu-22.04'
         run: |
           sudo apt-get update -qq
+          sudo apt-get remove -y libunwind-14-dev || true
           sudo apt-get install -y --no-install-recommends \
+            libunwind-dev \
             libwebkit2gtk-4.1-dev build-essential curl wget file \
             libxdo-dev libssl-dev libayatana-appindicator3-dev \
             librsvg2-dev libasound2-dev cmake libclang-dev \
@@ -59,20 +55,12 @@ jobs:
             gstreamer1.0-plugins-base gstreamer1.0-plugins-good \
             gstreamer1.0-plugins-bad gstreamer1.0-libav
 
-      # ── Portable build: disable native/AVX2/AVX/FMA/F16C instructions ──────
-      #    CMAKE_PROJECT_INCLUDE makes cmake include our file at project start.
-      #    Setting GGML_NATIVE=OFF alone still leaves INS_ENB=ON in ggml when
-      #    not cross-compiling, which enables AVX2/FMA/F16C and crashes on
-      #    older CPUs (0xc000001d / SIGILL). Force all of them OFF.
       - name: Configure portable voice engine
         shell: bash
         run: |
           WORKSPACE="${GITHUB_WORKSPACE//\\//}"
           echo "CMAKE_PROJECT_INCLUDE=$WORKSPACE/ci/portable.cmake" >> "$GITHUB_ENV"
 
-      # ── Linux-only AppImage fixes (no effect on Windows/macOS) ──────────────
-      #    APPIMAGE_EXTRACT_AND_RUN: linuxdeploy is an AppImage and CI has no FUSE.
-      #    NO_STRIP: avoids linuxdeploy's strip step failing on newer binaries.
       - name: Configure Linux AppImage environment
         if: matrix.os == 'ubuntu-22.04'
         shell: bash
@@ -80,14 +68,12 @@ jobs:
           echo "APPIMAGE_EXTRACT_AND_RUN=1" >> "$GITHUB_ENV"
           echo "NO_STRIP=true" >> "$GITHUB_ENV"
 
-      # ── Build & release ─────────────────────────────────────────────────────
       - uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           tauriScript: cargo tauri
           projectPath: .
-          # Verbose output on Linux only, to reveal the real linuxdeploy error.
           args: ${{ matrix.os == 'ubuntu-22.04' && '--verbose' || '' }}
           tagName: ${{ github.ref_name }}
           releaseName: QuickRemind ${{ github.ref_name }} by Malahim Haseeb
