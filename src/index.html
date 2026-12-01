@@ -10,55 +10,17 @@
 [hidden] { display: none !important; }
 html, body { margin: 0; height: 100%; }
 body { background: #F3F8F4; color: #112019; font: 14px/1.4 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, "Ubuntu", "Cantarell", sans-serif; -webkit-font-smoothing: antialiased; }
-.app { height: 100%; padding: 20px; display: flex; flex-direction: column; gap: 14px; }
+.app { height: 100%; padding: 0; display: flex; flex-direction: column; gap: 10px; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
-.capture { display: flex; align-items: center; gap: 16px; padding: 16px; background: #FFFFFF; border: 1px solid #DDE8E0; border-radius: 16px; box-shadow: 0 1px 2px rgba(17, 32, 25, 0.04), 0 8px 24px rgba(27, 122, 67, 0.08); }
-.field { flex: 1; min-width: 0; }
-#text { width: 100%; font: inherit; font-size: 17px; color: #112019; background: #F3F8F4; border: 1px solid transparent; border-radius: 10px; padding: 10px 12px; overflow-x: auto; }
-#text::placeholder { color: #5B6F63; }
-#text:focus { outline: 2px solid #1B7A43; outline-offset: 1px; }
-#status { margin: 8px 2px 0; min-height: 18px; font-size: 13px; color: #44594D; }
-#status.error { color: #B42318; }
-
-.orb { position: relative; flex: none; width: 60px; height: 60px; padding: 0; border: 0; border-radius: 50%; cursor: pointer; display: grid; place-items: center; color: #FFFFFF; background: radial-gradient(circle at 30% 25%, #2A9D5C 0%, #1B7A43 100%); box-shadow: 0 6px 16px rgba(27, 122, 67, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.3); transition: transform 0.15s ease; }
-.orb:hover { transform: scale(1.04); }
-.orb:active { transform: scale(0.97); }
-.orb svg { position: relative; z-index: 1; width: 26px; height: 26px; }
-.orb .stop { display: none; }
-.orb.listening .mic { display: none; }
-.orb.listening .stop { display: block; }
-.ring { position: absolute; inset: 0; border-radius: 50%; border: 2px solid #1B7A43; opacity: 0; pointer-events: none; }
-.orb.listening .ring { animation: pulse 1.8s ease-out infinite; }
-.orb.listening .ring2 { animation-delay: 0.6s; }
-@keyframes pulse { 0% { transform: scale(1); opacity: 0.55; } 100% { transform: scale(1.9); opacity: 0; } }
-
-button:focus-visible { outline: 2px solid #1B7A43; outline-offset: 2px; }
-.orb:focus-visible { outline-width: 3px; outline-offset: 3px; }
-
-.preview { display: grid; grid-template-columns: 1fr auto; grid-template-areas: "task actions" "when actions"; column-gap: 12px; row-gap: 2px; align-items: center; padding: 14px 16px; background: #E3F3E8; border: 1px solid #BFE0C9; border-radius: 16px; overflow: hidden; }
-.previewtask { grid-area: task; margin: 0; font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
-.previewwhen { grid-area: when; margin: 0; display: flex; align-items: center; gap: 6px; font-size: 13px; color: #145C2E; font-variant-numeric: tabular-nums; }
-.actions { grid-area: actions; display: flex; gap: 8px; }
-.btn { height: 32px; padding: 0 16px; border-radius: 10px; font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
-.btn.sm { height: 28px; padding: 0 12px; font-size: 13px; border-radius: 8px; }
-.btn.plain { background: transparent; color: #145C2E; border: 1px solid #1B7A43; }
-.btn.plain:hover { background: #D2EBDA; }
-.btn.prominent { background: #1B7A43; color: #FFFFFF; border: 1px solid #1B7A43; }
-.btn.prominent:hover { background: #166A39; }
-
-.model { display: flex; align-items: center; gap: 12px; padding: 10px 14px; background: #FFFFFF; border: 1px solid #DDE8E0; border-radius: 12px; font-size: 13px; color: #44594D; }
-.track { flex: 1; min-width: 60px; height: 6px; border-radius: 3px; background: #DDE8E0; overflow: hidden; }
-.fill { display: block; width: 0; height: 100%; border-radius: 3px; background: #1B7A43; transition: width 0.25s ease; }
-
-.upcoming { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-.upcoming-header { display: flex; align-items: center; justify-content: space-between; margin: 0 4px 8px; }
+.upcoming { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 16px 16px 0; }
+.upcoming-header { display: flex; align-items: center; justify-content: space-between; margin: 0 4px 10px; }
 h2 { margin: 0; font-size: 13px; font-weight: 600; color: #44594D; }
 .btn-clear-all, .btn-clear-day { background: transparent; border: 1px solid #C9D9CE; border-radius: 8px; color: #B42318; font: inherit; font-size: 12px; font-weight: 600; padding: 2px 10px; height: 24px; cursor: pointer; }
 .btn-clear-all:hover, .btn-clear-day:hover { background: #FBE9E7; border-color: #B42318; }
 .btn-clear-all:focus-visible, .btn-clear-day:focus-visible { outline: 2px solid #B42318; outline-offset: 2px; }
 
-.days { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 14px; }
+.days { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 14px; padding-bottom: 8px; }
 .day { flex: none; display: flex; flex-direction: column; gap: 6px; }
 .day-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 4px; }
 .day-title { font-size: 13px; font-weight: 600; color: #44594D; }
@@ -95,8 +57,47 @@ h2 { margin: 0; font-size: 13px; font-weight: 600; color: #44594D; }
 .rowedit-actions { display: flex; gap: 6px; margin-left: auto; }
 .empty { padding: 22px 16px; text-align: center; font-size: 13px; color: #44594D; }
 
-.hints { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 18px; font-size: 12px; color: #44594D; }
-kbd { font: inherit; font-size: 12px; padding: 1px 6px; color: #112019; background: #FFFFFF; border: 1px solid #C9D9CE; border-bottom-width: 2px; border-radius: 6px; }
+.preview { display: grid; grid-template-columns: 1fr auto; grid-template-areas: "task actions" "when actions"; column-gap: 12px; row-gap: 2px; align-items: center; margin: 0 16px; padding: 12px 14px; background: #E3F3E8; border: 1px solid #BFE0C9; border-left: 4px solid #1B7A43; border-radius: 14px; overflow: hidden; }
+.previewtask { grid-area: task; margin: 0; font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
+.previewwhen { grid-area: when; margin: 0; display: flex; align-items: center; gap: 6px; font-size: 13px; color: #145C2E; font-variant-numeric: tabular-nums; }
+.actions { grid-area: actions; display: flex; gap: 8px; }
+.btn { height: 32px; padding: 0 16px; border-radius: 10px; font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+.btn.sm { height: 28px; padding: 0 12px; font-size: 13px; border-radius: 8px; }
+.btn.plain { background: transparent; color: #145C2E; border: 1px solid #1B7A43; }
+.btn.plain:hover { background: #D2EBDA; }
+.btn.prominent { background: #1B7A43; color: #FFFFFF; border: 1px solid #1B7A43; }
+.btn.prominent:hover { background: #166A39; }
+
+.model { display: flex; align-items: center; gap: 12px; margin: 0 16px; padding: 10px 14px; background: #FFFFFF; border: 1px solid #DDE8E0; border-radius: 12px; font-size: 13px; color: #44594D; }
+.track { flex: 1; min-width: 60px; height: 6px; border-radius: 3px; background: #DDE8E0; overflow: hidden; }
+.fill { display: block; width: 0; height: 100%; border-radius: 3px; background: #1B7A43; transition: width 0.25s ease; }
+
+.capture { display: flex; align-items: flex-end; gap: 10px; padding: 10px 16px 6px; background: #FFFFFF; border-top: 1px solid #DDE8E0; }
+.field { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+#text { width: 100%; height: 48px; font: inherit; font-size: 16px; color: #112019; background: #F3F8F4; border: 1px solid #DDE8E0; border-radius: 24px; padding: 0 18px; overflow-x: auto; }
+#text::placeholder { color: #5B6F63; }
+#text:focus { outline: 2px solid #1B7A43; outline-offset: 1px; }
+#status { order: -1; margin: 0 0 6px 6px; min-height: 0; font-size: 13px; color: #44594D; }
+#status:empty { display: none; }
+#status.error { color: #B42318; }
+
+.orb { position: relative; flex: none; width: 48px; height: 48px; padding: 0; border: 0; border-radius: 50%; cursor: pointer; display: grid; place-items: center; color: #FFFFFF; background: radial-gradient(circle at 30% 25%, #2A9D5C 0%, #1B7A43 100%); box-shadow: 0 4px 12px rgba(27, 122, 67, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.3); transition: transform 0.15s ease; }
+.orb:hover { transform: scale(1.05); }
+.orb:active { transform: scale(0.95); }
+.orb svg { position: relative; z-index: 1; width: 22px; height: 22px; }
+.orb .stop { display: none; }
+.orb.listening .mic { display: none; }
+.orb.listening .stop { display: block; }
+.ring { position: absolute; inset: 0; border-radius: 50%; border: 2px solid #1B7A43; opacity: 0; pointer-events: none; }
+.orb.listening .ring { animation: pulse 1.8s ease-out infinite; }
+.orb.listening .ring2 { animation-delay: 0.6s; }
+@keyframes pulse { 0% { transform: scale(1); opacity: 0.55; } 100% { transform: scale(1.7); opacity: 0; } }
+
+button:focus-visible { outline: 2px solid #1B7A43; outline-offset: 2px; }
+.orb:focus-visible { outline-width: 3px; outline-offset: 3px; }
+
+.hints { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 18px; margin: -10px 0 0; padding: 0 16px 10px; background: #FFFFFF; font-size: 11px; color: #5B6F63; }
+kbd { font: inherit; font-size: 11px; padding: 0 5px; color: #112019; background: #FFFFFF; border: 1px solid #C9D9CE; border-bottom-width: 2px; border-radius: 5px; }
 
 @media (prefers-reduced-motion: reduce) {
   .orb { transition: none; }
@@ -111,17 +112,18 @@ kbd { font: inherit; font-size: 12px; padding: 1px 6px; color: #112019; backgrou
 
 @media (prefers-color-scheme: dark) {
   body { background: #0E1913; color: #E9F4EC; }
-  .capture, .model, .group { background: #15241B; border-color: #223629; }
-  .capture { box-shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 8px 24px rgba(0, 0, 0, 0.35); }
-  #text { background: #0E1913; color: #E9F4EC; }
+  .capture, .hints { background: #15241B; }
+  .capture { border-top-color: #223629; }
+  .model, .group { background: #15241B; border-color: #223629; }
+  #text { background: #0E1913; color: #E9F4EC; border-color: #223629; }
   #text::placeholder { color: #93AA9B; }
   #text:focus, button:focus-visible { outline-color: #4BD98A; }
   #status, h2, .model, .rowwhen, .rowedit-hint, .empty, .hints, .day-title { color: #A3B9AA; }
   .day-title.today { color: #4BD98A; }
   #status.error, .rowedit-hint.error { color: #FF8A80; }
-  .orb { color: #06210F; background: radial-gradient(circle at 30% 25%, #5FE39B 0%, #3CC47C 100%); box-shadow: 0 6px 16px rgba(75, 217, 138, 0.25), inset 0 1px 0 rgba(255, 255, 255, 0.35); }
+  .orb { color: #06210F; background: radial-gradient(circle at 30% 25%, #5FE39B 0%, #3CC47C 100%); box-shadow: 0 4px 12px rgba(75, 217, 138, 0.25), inset 0 1px 0 rgba(255, 255, 255, 0.35); }
   .ring { border-color: #4BD98A; }
-  .preview { background: #1C3A2A; border-color: #2C5A40; }
+  .preview { background: #1C3A2A; border-color: #2C5A40; border-left-color: #4BD98A; }
   .previewwhen { color: #7EE0A8; }
   .btn.plain { color: #7EE0A8; border-color: #4BD98A; }
   .btn.plain:hover { background: #24472F; }
@@ -155,24 +157,12 @@ kbd { font: inherit; font-size: 12px; padding: 1px 6px; color: #112019; backgrou
 </head>
 <body>
 <main class="app">
-  <section class="capture" aria-label="New reminder">
-    <button id="mic" class="orb" type="button" aria-label="Speak a reminder" aria-pressed="false">
-      <span class="ring ring1"></span>
-      <span class="ring ring2"></span>
-      <svg class="mic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3z"/>
-        <path d="M5 11a7 7 0 0 0 14 0"/>
-        <path d="M12 18v3"/>
-      </svg>
-      <svg class="stop" viewBox="0 0 24 24" aria-hidden="true">
-        <rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor"/>
-      </svg>
-    </button>
-    <div class="field">
-      <label class="visually-hidden" for="text">Reminder</label>
-      <input id="text" type="text" placeholder="Tomorrow at 8 am, take my charger" autocomplete="off">
-      <p id="status" role="status" aria-live="polite"></p>
+  <section class="upcoming" aria-label="Reminders">
+    <div class="upcoming-header">
+      <h2>Reminders</h2>
+      <button id="clearAll" class="btn-clear-all" type="button" title="Delete all reminders">Clear All</button>
     </div>
+    <div id="list" class="days"></div>
   </section>
 
   <section id="preview" class="preview" hidden aria-label="Reminder preview">
@@ -194,12 +184,24 @@ kbd { font: inherit; font-size: 12px; padding: 1px 6px; color: #112019; backgrou
     </div>
   </section>
 
-  <section class="upcoming" aria-label="Reminders">
-    <div class="upcoming-header">
-      <h2>Reminders</h2>
-      <button id="clearAll" class="btn-clear-all" type="button" title="Delete all reminders">Clear All</button>
+  <section class="capture" aria-label="New reminder">
+    <div class="field">
+      <label class="visually-hidden" for="text">Reminder</label>
+      <input id="text" type="text" placeholder="Tomorrow at 8 am, take my charger" autocomplete="off">
+      <p id="status" role="status" aria-live="polite"></p>
     </div>
-    <div id="list" class="days"></div>
+    <button id="mic" class="orb" type="button" aria-label="Speak a reminder" aria-pressed="false">
+      <span class="ring ring1"></span>
+      <span class="ring ring2"></span>
+      <svg class="mic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3z"/>
+        <path d="M5 11a7 7 0 0 0 14 0"/>
+        <path d="M12 18v3"/>
+      </svg>
+      <svg class="stop" viewBox="0 0 24 24" aria-hidden="true">
+        <rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor"/>
+      </svg>
+    </button>
   </section>
 
   <footer class="hints">

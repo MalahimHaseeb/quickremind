@@ -585,13 +585,12 @@ async function startListening() {
 
   state = "listening";
   setMic(true);
-  setStatus("Listening\u2026 speak now, then press Enter or the mic button", false);
+  setStatus("Listening\u2026 speak now, then press Enter, Ctrl+M or the mic button", false);
 }
 
 async function stopListening() {
   state = "thinking";
   setMic(false);
-  // Keep whatever partial text is already shown while we wait for the final pass
   const partialSnapshot = input.value.trim();
   if (!partialSnapshot) {
     setStatus("Finishing up\u2026", false);
@@ -616,7 +615,40 @@ async function stopListening() {
   }
 }
 
+function toggleMic() {
+  if (state === "listening") {
+    stopListening();
+  } else if (state === "idle" || state === "confirm") {
+    startListening();
+  }
+}
+
+function addShortcutHint() {
+  const hints = document.querySelector(".hints");
+  if (!hints) return;
+  const item = document.createElement("span");
+  const isMac = /Mac|iPhone|iPad/.test(navigator.platform);
+  item.innerHTML = isMac
+    ? "<kbd>Cmd</kbd> <kbd>M</kbd> Mic on or off"
+    : "<kbd>Ctrl</kbd> <kbd>M</kbd> Mic on or off";
+  hints.insertBefore(item, hints.children[2] || null);
+}
+
 document.addEventListener("keydown", (event) => {
+  if (
+    (event.ctrlKey || event.metaKey) &&
+    !event.shiftKey &&
+    !event.altKey &&
+    typeof event.key === "string" &&
+    event.key.toLowerCase() === "m"
+  ) {
+    if (event.target.closest && event.target.closest(".rowedit")) {
+      return;
+    }
+    event.preventDefault();
+    toggleMic();
+    return;
+  }
   if (event.key === "Escape") {
     event.preventDefault();
     closePopup();
@@ -667,11 +699,7 @@ input.addEventListener("wheel", (event) => {
 }, { passive: false });
 
 mic.addEventListener("click", () => {
-  if (state === "listening") {
-    stopListening();
-  } else if (state === "idle" || state === "confirm") {
-    startListening();
-  }
+  toggleMic();
 });
 
 saveBtn.addEventListener("click", () => {
@@ -764,23 +792,21 @@ listen("model-error", (event) => {
   setModel(String(event.payload), null);
 });
 
-// Live partial transcription: update the input box in real time while recording
 listen("voice-partial", (event) => {
   if (state !== "listening") return;
   const partial = String(event.payload).trim();
   if (partial) {
     input.value = partial;
-    // Auto-scroll the single-line input to the end so the latest words are visible
     input.scrollLeft = input.scrollWidth;
   }
 });
 
-// Auto-stop when silence is detected after speaking
 listen("voice-auto-stop", () => {
   if (state === "listening") {
     stopListening();
   }
 });
 
+addShortcutHint();
 checkModel();
 refreshList();
